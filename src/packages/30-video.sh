@@ -90,22 +90,6 @@ build_x265() {
     CONFIGURE_OPTIONS+=("--enable-libx265")
 }
 
-build_libvpx() {
-    if build "libvpx" "${VER_LIBVPX[0]}"; then
-        download "https://github.com/webmproject/libvpx/archive/refs/tags/v$CURRENT_PACKAGE_VERSION.tar.gz" "libvpx-$CURRENT_PACKAGE_VERSION.tar.gz"
-
-        apply_inline_patch build/make/Makefile "s/,--version-script//g"
-        apply_inline_patch build/make/Makefile "s/-Wl,--no-undefined -Wl,-soname/-Wl,-undefined,error -Wl,-install_name/g"
-
-        execute ./configure --prefix="${WORKSPACE}" --disable-unit-tests --disable-shared --disable-examples --enable-vp9-highbitdepth
-        execute make -j "$MJOBS"
-        execute make install
-
-        build_done "libvpx" "$CURRENT_PACKAGE_VERSION"
-    fi
-    CONFIGURE_OPTIONS+=("--enable-libvpx")
-}
-
 build_vid_stab() {
     if build "vid_stab" "${VER_VID_STAB[0]}"; then
         download "https://github.com/georgmartius/vid.stab/archive/v$CURRENT_PACKAGE_VERSION.tar.gz" "vid.stab-$CURRENT_PACKAGE_VERSION.tar.gz"

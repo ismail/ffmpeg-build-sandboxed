@@ -21,7 +21,6 @@ PACKAGE_BUILD_ORDER=(
     svtav1
     x264
     x265
-    libvpx
     vid_stab
     zimg
     libvmaf

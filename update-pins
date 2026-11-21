@@ -77,7 +77,7 @@ upstream_function() {
     done | awk -v start="$2() {" '$0 == start {p = 1} p {print} p && /^}/ {exit}'
 }
 
-# The build function upstream uses for pin variable $1: VER_LIBVPX -> build_libvpx, and for
+# The build function upstream uses for pin variable $1: VER_DAV1D -> build_dav1d, and for
 # a pin that belongs to another package's build, VER_LIBPLACEBO_JINJA -> build_libplacebo.
 upstream_build_function() {
     local name

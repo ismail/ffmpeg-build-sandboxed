@@ -22,7 +22,7 @@ original are not.
   cmake, meson, ninja, autoconf, automake and libtool. nasm, yasm, m4, gettext and gperf are not
   needed on Apple Silicon. pkg-config is restricted to the build's own libraries.
 * OpenSSL is the only TLS library; GnuTLS and `--tls` are removed.
-* Libraries removed: openh264, rav1e, aom, vvenc, xvidcore, twolame, opencore-amr, libtheora,
+* Libraries removed: openh264, rav1e, aom, vvenc, libvpx, xvidcore, twolame, opencore-amr, libtheora,
   openjpeg, openal, libopenmpt, libgme, libsnappy, libssh, libsrt, libzmq, zvbi, frei0r, LADSPA,
   LV2, VapourSynth, AviSynth, Vulkan and libplacebo. FFmpeg's own encoders and decoders cover
   most of them; see [Supported codecs and libraries](#supported-codecs-and-libraries) for what is
@@ -345,7 +345,8 @@ Always available, nothing to install:
 * `x265`: H.265 Video Codec (HEVC)
 * `libsvtav1`: SVT-AV1 encoder
 * `libdav1d`: AV1 decoder from the VideoLAN and FFmpeg communities
-* `VP8/VP9/webm`: VP8 / VP9 Video Codec for the WebM video file format
+* VP8 and VP9 are decoded by FFmpeg's own decoders. There is no VP8 or VP9 encoder; SVT-AV1
+  encodes WebM.
 * `fdk_aac`: Fraunhofer FDK AAC Codec, and with FFmpeg 9.1 or newer also its xHE-AAC encoder
   (`libfdk_xhe_aac`)
 * `mp3`: MPEG-1 or MPEG-2 Audio Layer III (LAME)
