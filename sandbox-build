@@ -1,0 +1,278 @@
+#!/bin/bash
+
+# HOMEPAGE: https://github.com/markus-perl/ffmpeg-build-script
+# LICENSE: https://github.com/markus-perl/ffmpeg-build-script/blob/main/LICENSE
+
+# Runs build-ffmpeg in two phases, each under macOS's sandbox-exec:
+#
+#   1. fetch   build-ffmpeg --fetch-only               network allowed
+#   2. build   build-ffmpeg --build --offline ...      no network at all
+#
+# In both phases nothing outside the build directory is writable, and a few credential
+# stores in the home directory are unreadable (sandbox/fetch.sb, sandbox/build.sb).
+#
+# Phase 1 runs only this repository's script, curl, git fetch and cargo fetch: it resolves the
+# FFmpeg release and downloads and checksums every archive, and runs nothing from them.
+# Between the phases, FFmpeg's PGP signature is checked, and the build stops unless it
+# is a good signature from FFmpeg's release key.
+# Phase 2 extracts, configures and compiles everything, and so runs the third-party
+# configure scripts and build systems - which is the part that has no network.
+#
+# The build directory must not contain this script: phase 2 could otherwise rewrite the
+# script that the next phase 1 runs with network access.
+#
+# Written for /bin/bash 3.2, like build-ffmpeg.
+
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+PROGNAME=$(basename "$0")
+
+# "FFmpeg release signing key <ffmpeg-devel@ffmpeg.org>", the key every FFmpeg release
+# tarball is signed with.
+FFMPEG_SIGNING_KEY="FCF986EA15E6E293A5644F10B4322F04D67658D8"
+
+usage() {
+    echo "Usage: $PROGNAME [OPTIONS] [build-ffmpeg OPTIONS]"
+    echo ""
+    echo "Builds FFmpeg with build-ffmpeg in two sandboxed phases: downloading with network"
+    echo "access, then building without it. In both, nothing outside the build directory is"
+    echo "writable. macOS only."
+    echo ""
+    echo "Options:"
+    echo "  -h, --help             Display this help"
+    echo "      --dir=PATH         Build directory. Default: sandbox-work/ next to this script."
+    echo "                         packages/, workspace/ and build.log are created in it."
+    echo "      --fetch-only       Run phase 1 and the signature check only."
+    echo "      --build-only       Run phase 2 only, from what an earlier phase 1 fetched."
+    echo ""
+    echo "Every other option goes to build-ffmpeg, in both phases, for example"
+    echo "--disable=NAME or --ffmpeg-version=VERSION. Phase 2"
+    echo "always gets --skip-install: installing writes outside the build directory, so the"
+    echo "binaries are left in workspace/bin/ for you to copy."
+    echo ""
+    echo "FFmpeg's PGP signature is always checked: gpg and FFmpeg's release key"
+    echo "($FFMPEG_SIGNING_KEY) in your keyring are required."
+    echo "Neither phase installs tools; install these beforehand to build what needs them:"
+    echo "  meson, ninja      dav1d, libvmaf, rubberband, libbluray, libplacebo, LV2"
+    echo "  rust, cargo-c     rav1e (its crates are fetched in phase 1)"
+    echo "for example: brew install gnupg meson ninja rust cargo-c"
+}
+
+die() {
+    echo "$PROGNAME: $*" >&2
+    exit 1
+}
+
+BUILD_DIR=""
+RUN_FETCH=true
+RUN_BUILD=true
+BUILD_FFMPEG_ARGS=()
+
+while (($# > 0)); do
+    case $1 in
+    -h | --help)
+        usage
+        exit 0
+        ;;
+    --dir=*)
+        BUILD_DIR="${1#*=}"
+        ;;
+    --fetch-only)
+        RUN_BUILD=false
+        ;;
+    --build-only)
+        RUN_FETCH=false
+        ;;
+    --skip-install)
+        # Phase 2 gets it anyway.
+        ;;
+    -b | --build | --offline)
+        die "$1 is chosen by $PROGNAME for each phase. See --help."
+        ;;
+    --auto-install)
+        die "$1 would write outside the build directory, which the sandbox does not allow. Copy the binaries from workspace/bin/ instead."
+        ;;
+    -c | --cleanup)
+        die "$1 would delete what phase 1 fetched. Delete the build directory instead, or delete its workspace/ and packages/*.done to rebuild everything from the fetched sources."
+        ;;
+    --update | --list-packages | --version)
+        die "$1 is not a build. Run build-ffmpeg $1 directly."
+        ;;
+    *)
+        BUILD_FFMPEG_ARGS+=("$1")
+        ;;
+    esac
+    shift
+done
+
+if ! $RUN_FETCH && ! $RUN_BUILD; then
+    die "--fetch-only and --build-only together leave nothing to do."
+fi
+
+if [[ "$OSTYPE" != "darwin"* ]]; then
+    die "this needs macOS's sandbox-exec. Elsewhere, run build-ffmpeg --fetch-only, then build-ffmpeg --build --offline in a container or namespace without network access."
+fi
+
+if [ ! -x /usr/bin/sandbox-exec ]; then
+    die "/usr/bin/sandbox-exec is missing."
+fi
+
+# Checked up front rather than after the fetch: the signature check cannot run without it.
+if ! command -v gpg >/dev/null 2>&1; then
+    die "gpg is needed to check FFmpeg's signature. Install it, e.g. brew install gnupg."
+fi
+
+for PROFILE in fetch.sb build.sb; do
+    if [ ! -r "$SCRIPT_DIR/sandbox/$PROFILE" ]; then
+        die "$SCRIPT_DIR/sandbox/$PROFILE is missing."
+    fi
+done
+
+if [ -z "$BUILD_DIR" ]; then
+    BUILD_DIR="$SCRIPT_DIR/sandbox-work"
+fi
+mkdir -p "$BUILD_DIR" || die "cannot create $BUILD_DIR"
+
+# The sandbox matches resolved paths: /tmp is /private/tmp, and a symlinked home
+# directory would otherwise never match its own rules.
+BUILD_DIR=$(CDPATH='' cd -- "$BUILD_DIR" && pwd -P) || die "cannot enter the build directory"
+HOME_DIR=$(CDPATH='' cd -- "$HOME" && pwd -P) || die "cannot enter the home directory $HOME"
+
+# Everything below BUILD_DIR is writable in both phases, so it must contain neither the
+# home directory nor this script. The trailing slash is added only where there is none,
+# so that "/" becomes the prefix of everything rather than of nothing.
+BUILD_DIR_PREFIX="${BUILD_DIR%/}/"
+case "$HOME_DIR/" in
+"$BUILD_DIR_PREFIX"*)
+    die "the build directory $BUILD_DIR contains the home directory. Pick a directory below it."
+    ;;
+esac
+case "$SCRIPT_DIR/" in
+"$BUILD_DIR_PREFIX"*)
+    die "the build directory $BUILD_DIR contains this script. Pick one outside $SCRIPT_DIR or a subdirectory of it."
+    ;;
+esac
+
+mkdir -p "$BUILD_DIR/tmp" || die "cannot create $BUILD_DIR/tmp"
+
+run_sandboxed() {
+    # run_sandboxed <profile> <command> [args...]
+    # Runs the command in the build directory under one of the two profiles. TMPDIR
+    # points into the build directory, so temporary files go where writes are allowed.
+    # PYTHONDONTWRITEBYTECODE stops meson's Python from trying to write .pyc files next
+    # to its own modules, outside the build directory.
+    RUN_PROFILE="$SCRIPT_DIR/sandbox/$1"
+    shift
+    (
+        cd "$BUILD_DIR" || exit 1
+        TMPDIR="$BUILD_DIR/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            /usr/bin/sandbox-exec -f "$RUN_PROFILE" \
+            -D BUILD_DIR="$BUILD_DIR" -D HOME_DIR="$HOME_DIR" "$@"
+    )
+}
+
+check_sandbox() {
+    # check_sandbox <profile> <network: allowed|denied>
+    # Confirms that the profile does what it says on this machine before anything runs
+    # under it: a write inside the build directory works, one outside does not, and with
+    # "denied" the network is unreachable. Each check would also catch a profile that
+    # macOS refuses to load.
+    CHECK_PROBE="sandbox-probe.$$"
+
+    rm -f "$BUILD_DIR/tmp/$CHECK_PROBE"
+    # shellcheck disable=SC2016 # $1 is expanded by the inner sh, not here
+    if ! run_sandboxed "$1" /bin/sh -c 'echo ok >"$1"' sh "$BUILD_DIR/tmp/$CHECK_PROBE" ||
+        [ ! -s "$BUILD_DIR/tmp/$CHECK_PROBE" ]; then
+        die "sandbox/$1 does not work here: writing inside $BUILD_DIR failed."
+    fi
+    rm -f "$BUILD_DIR/tmp/$CHECK_PROBE"
+
+    CHECK_OUTSIDE="$HOME_DIR/.ffmpeg-$CHECK_PROBE"
+    # shellcheck disable=SC2016 # $1 is expanded by the inner sh, not here
+    run_sandboxed "$1" /bin/sh -c 'echo x >"$1"' sh "$CHECK_OUTSIDE" 2>/dev/null
+    if [ -e "$CHECK_OUTSIDE" ]; then
+        rm -f "$CHECK_OUTSIDE"
+        die "sandbox/$1 does not confine writes: it let a file be created in $HOME_DIR."
+    fi
+
+    # On a machine that is offline anyway this passes without proving anything, which is
+    # harmless: the build then has no network either way.
+    if [ "$2" = "denied" ]; then
+        if run_sandboxed "$1" /usr/bin/curl --silent --max-time 10 --output /dev/null https://ffmpeg.org/ 2>/dev/null; then
+            die "sandbox/$1 does not block the network."
+        fi
+    fi
+
+    echo "sandbox/$1: writes confined to $BUILD_DIR, network $2."
+}
+
+check_ffmpeg_signature() {
+    # Runs outside the sandbox, because gpg keeps its keyring and trust database in
+    # ~/.gnupg. It only reads the two downloaded files. Anything short of a good
+    # signature from FFmpeg's release key stops the build.
+    STATE_FILE="$BUILD_DIR/packages/fetch-only.state"
+    FFMPEG_VERSION=$(sed -n 's/^ffmpeg_version=//p' "$STATE_FILE" | head -n 1)
+    FFMPEG_ARCHIVE=$(sed -n 's/^ffmpeg_archive=//p' "$STATE_FILE" | head -n 1)
+    FFMPEG_TARBALL="$BUILD_DIR/packages/$FFMPEG_ARCHIVE"
+    FFMPEG_SIGNATURE="$FFMPEG_TARBALL.asc"
+
+    if [ -z "$FFMPEG_ARCHIVE" ] || [ ! -s "$FFMPEG_TARBALL" ]; then
+        die "phase 1 left no FFmpeg tarball in $BUILD_DIR/packages. Run it again."
+    fi
+
+    if [ "$FFMPEG_VERSION" = "snapshot" ]; then
+        die "FFmpeg's PGP signature could not be checked: FFmpeg snapshots are not signed."
+    fi
+    if [ ! -s "$FFMPEG_SIGNATURE" ]; then
+        die "FFmpeg's PGP signature could not be checked: ffmpeg.org had no signature for $FFMPEG_ARCHIVE."
+    fi
+
+    GPG_STATUS=$(gpg --batch --no-tty --status-fd 1 --verify "$FFMPEG_SIGNATURE" "$FFMPEG_TARBALL" 2>/dev/null)
+
+    # VALIDSIG names the signing key and, last, its primary key: either must be FFmpeg's.
+    # A good signature from any other key in the keyring is a failure, not a pass.
+    if printf '%s\n' "$GPG_STATUS" | grep -q "^\[GNUPG:\] VALIDSIG .*$FFMPEG_SIGNING_KEY"; then
+        echo "FFmpeg $FFMPEG_VERSION: good signature from the FFmpeg release key $FFMPEG_SIGNING_KEY."
+        return
+    fi
+    if printf '%s\n' "$GPG_STATUS" | grep -q '^\[GNUPG:\] NO_PUBKEY'; then
+        die "FFmpeg's PGP signature could not be checked: the FFmpeg release key is not in your keyring. Import it with
+         gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys $FFMPEG_SIGNING_KEY"
+    fi
+
+    echo "$GPG_STATUS" >&2
+    die "the signature check of $FFMPEG_TARBALL FAILED. Do not build it: delete it and its .asc and .sha256 files, and fetch again."
+}
+
+if $RUN_FETCH; then
+    check_sandbox fetch.sb allowed
+    echo ""
+    echo "== Phase 1: fetching sources into $BUILD_DIR/packages"
+    echo ""
+    if ! run_sandboxed fetch.sb /bin/bash "$SCRIPT_DIR/build-ffmpeg" --fetch-only "${BUILD_FFMPEG_ARGS[@]}"; then
+        die "phase 1 failed. The log is $BUILD_DIR/build.log."
+    fi
+elif [ ! -f "$BUILD_DIR/packages/fetch-only.state" ]; then
+    die "nothing has been fetched into $BUILD_DIR yet. Run without --build-only first."
+fi
+
+echo ""
+check_ffmpeg_signature
+
+if $RUN_BUILD; then
+    echo ""
+    check_sandbox build.sb denied
+    echo ""
+    echo "== Phase 2: building in $BUILD_DIR, without network access"
+    echo ""
+    # build-ffmpeg writes build.log in both phases; keep the one from phase 1.
+    if $RUN_FETCH && [ -f "$BUILD_DIR/build.log" ]; then
+        mv -f "$BUILD_DIR/build.log" "$BUILD_DIR/build-fetch.log"
+    fi
+    if ! run_sandboxed build.sb /bin/bash "$SCRIPT_DIR/build-ffmpeg" --build --offline --skip-install "${BUILD_FFMPEG_ARGS[@]}"; then
+        die "phase 2 failed. The log is $BUILD_DIR/build.log."
+    fi
+    echo ""
+    echo "Done. Nothing was installed; the binaries are in $BUILD_DIR/workspace/bin/."
+    echo "To install them, outside the sandbox:"
+    echo "  sudo cp \"$BUILD_DIR\"/workspace/bin/{ffmpeg,ffprobe} /usr/local/bin/"
+fi

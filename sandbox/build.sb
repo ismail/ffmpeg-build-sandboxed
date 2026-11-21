@@ -1,0 +1,40 @@
+;; sandbox-exec profile for phase 2 of sandbox-build: extracting, configuring and
+;; compiling the sources that phase 1 downloaded.
+;;
+;; Everything is allowed except what is denied below. Each deny is a single rule that
+;; carries its own exceptions (require-not / require-any), so no allow rule competes
+;; with it and the outcome does not depend on the order of the rules.
+;;
+;; Parameters, passed by sandbox-build with sandbox-exec -D:
+;;   BUILD_DIR  the build directory, fully resolved (pwd -P)
+;;   HOME_DIR   the home directory, fully resolved (pwd -P)
+
+(version 1)
+(allow default)
+
+;; No network of any kind. This includes local sockets, which is how DNS lookups
+;; reach mDNSResponder on macOS, so data cannot leave in a host name either.
+(deny network*)
+
+;; Writes only inside the build directory, the per-user temporary and cache
+;; directories that clang and xcrun use, and the usual devices.
+(deny file-write*
+    (require-not
+        (require-any
+            (subpath (param "BUILD_DIR"))
+            (regex #"^/private/var/folders/[^/]+/[^/]+/[CT]/")
+            (literal "/dev/null")
+            (literal "/dev/zero")
+            (literal "/dev/dtracehelper")
+            (literal "/dev/ptmx")
+            (regex #"^/dev/fd/[0-9]+$")
+            (regex #"^/dev/tty[a-z0-9]*$"))))
+
+;; Credentials a build has no reason to read.
+(deny file-read*
+    (subpath (string-append (param "HOME_DIR") "/.ssh"))
+    (subpath (string-append (param "HOME_DIR") "/.gnupg"))
+    (subpath (string-append (param "HOME_DIR") "/.aws"))
+    (subpath (string-append (param "HOME_DIR") "/.config/gh"))
+    (literal (string-append (param "HOME_DIR") "/.netrc"))
+    (subpath (string-append (param "HOME_DIR") "/Library/Keychains")))

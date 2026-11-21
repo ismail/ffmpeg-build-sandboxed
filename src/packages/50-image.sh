@@ -1,0 +1,116 @@
+# shellcheck shell=bash
+##
+## image library
+##
+
+build_libpng() {
+    if build "libpng" "${VER_LIBPNG[0]}"; then
+        download "https://sourceforge.net/projects/libpng/files/libpng16/$CURRENT_PACKAGE_VERSION/libpng-$CURRENT_PACKAGE_VERSION.tar.gz" "libpng-$CURRENT_PACKAGE_VERSION.tar.gz"
+        export LDFLAGS="${LDFLAGS}"
+        # shellcheck disable=SC2153 # CFLAGS, not a typo for CPPFLAGS; it is set in 20-globals.sh
+        export CPPFLAGS="${CFLAGS}"
+        execute ./configure --prefix="${WORKSPACE}" --disable-shared --enable-static
+        execute make -j "$MJOBS"
+        execute make install
+        build_done "libpng" "$CURRENT_PACKAGE_VERSION"
+    fi
+}
+
+build_lcms2() {
+    if build "lcms2" "${VER_LCMS2[0]}"; then
+        download "https://github.com/mm2/Little-CMS/releases/download/lcms$CURRENT_PACKAGE_VERSION/lcms2-$CURRENT_PACKAGE_VERSION.tar.gz"
+        execute ./configure --prefix="${WORKSPACE}" --disable-shared --enable-static
+        execute make -j "$MJOBS"
+        execute make install
+        build_done "lcms2" "$CURRENT_PACKAGE_VERSION"
+    fi
+    # lcms2 is a libjxl dependency, but ffmpeg also uses it for ICC profile support
+    # in the image decoders and for the iccdetect and iccgen filters.
+    CONFIGURE_OPTIONS+=("--enable-lcms2")
+}
+
+build_libjxl() {
+    if build "libjxl" "${VER_LIBJXL[0]}"; then
+        # libjxl's deps.sh would download nine archives from GitHub during the build: test data,
+        # googletest, and copies of libraries this configuration never builds. The library itself
+        # needs two, highway and brotli. They are fetched here, before download(), which ends the
+        # package under --fetch-only.
+        LIBJXL_HIGHWAY_ARCHIVE="libjxl-highway-${VER_LIBJXL_HIGHWAY[0]}.tar.gz"
+        LIBJXL_BROTLI_ARCHIVE="libjxl-brotli-${VER_LIBJXL_BROTLI[0]}.tar.gz"
+        fetch_git_commit "https://github.com/google/highway" "${VER_LIBJXL_HIGHWAY[0]}" "$LIBJXL_HIGHWAY_ARCHIVE"
+        fetch_git_commit "https://github.com/google/brotli" "${VER_LIBJXL_BROTLI[0]}" "$LIBJXL_BROTLI_ARCHIVE"
+
+        download "https://github.com/libjxl/libjxl/archive/refs/tags/v$CURRENT_PACKAGE_VERSION.tar.gz" "libjxl-$CURRENT_PACKAGE_VERSION.tar.gz"
+
+        # The commits above are the ones deps.sh pins for this libjxl version. If a version bump
+        # changed them, say so instead of building against the old ones.
+        for LIBJXL_DEPENDENCY in HIGHWAY BROTLI; do
+            LIBJXL_DEPENDENCY_REF="VER_LIBJXL_${LIBJXL_DEPENDENCY}[0]"
+            if ! grep -q "^THIRD_PARTY_${LIBJXL_DEPENDENCY}=\"${!LIBJXL_DEPENDENCY_REF}\"" deps.sh; then
+                echo "libjxl $CURRENT_PACKAGE_VERSION's deps.sh pins a different THIRD_PARTY_$LIBJXL_DEPENDENCY than VER_LIBJXL_$LIBJXL_DEPENDENCY in 10-versions.sh. Update it there." >&2
+                exit 1
+            fi
+        done
+        execute mkdir -p third_party/highway third_party/brotli
+        execute tar -xzf "$PACKAGES/$LIBJXL_HIGHWAY_ARCHIVE" -C third_party/highway
+        execute tar -xzf "$PACKAGES/$LIBJXL_BROTLI_ARCHIVE" -C third_party/brotli
+        # currently needed to fix linking of static builds in non-C++ applications
+        apply_inline_patch lib/threads/libjxl_threads.pc.in "s/-ljxl_threads/-ljxl_threads @JPEGXL_THREADS_PUBLIC_LIBS@/g"
+        # shellcheck disable=SC1003,SC2016 # the $'\n' splice and ${PKGCONFIG_CXX_LIB} are for sed/cmake, not the shell
+        apply_inline_patch lib/jxl_threads.cmake 's/set(JPEGXL_REQUIRES_TYPE "Requires")/set(JPEGXL_REQUIRES_TYPE "Requires")\'$'\n''  set(JPEGXL_THREADS_PUBLIC_LIBS "-lm ${PKGCONFIG_CXX_LIB}")/g'
+        # The tools, examples, sjpeg (used only by the tools) and OpenEXR support are off: ffmpeg
+        # links only the libraries, and sjpeg would be a third bundled dependency.
+        execute cmake -DJPEGXL_ENABLE_TOOLS=OFF -DJPEGXL_ENABLE_EXAMPLES=OFF -DJPEGXL_ENABLE_SJPEG=OFF -DJPEGXL_ENABLE_OPENEXR=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_INSTALL_PREFIX="${WORKSPACE}" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_INCLUDEDIR=include -DENABLE_SHARED=off -DENABLE_STATIC=ON -DCMAKE_BUILD_TYPE=Release -DJPEGXL_ENABLE_BENCHMARK=OFF -DJPEGXL_ENABLE_DOXYGEN=OFF -DJPEGXL_ENABLE_MANPAGES=OFF -DJPEGXL_ENABLE_JPEGLI_LIBJPEG=OFF -DJPEGXL_ENABLE_JPEGLI=ON -DJPEGXL_TEST_TOOLS=OFF -DJPEGXL_ENABLE_JNI=OFF -DBUILD_TESTING=OFF -DJPEGXL_ENABLE_SKCMS=OFF .
+        execute make -j "$MJOBS"
+        execute make install
+        build_done "libjxl" "$CURRENT_PACKAGE_VERSION"
+    fi
+    CONFIGURE_OPTIONS+=("--enable-libjxl")
+    EXTRALIBS="${EXTRALIBS} -llcms2"
+}
+
+build_libwebp() {
+    if build "libwebp" "${VER_LIBWEBP[0]}"; then
+        # libwebp can fail to compile on Ubuntu if these flags were left set to CFLAGS
+        CPPFLAGS=
+        download "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-$CURRENT_PACKAGE_VERSION.tar.gz" "libwebp-$CURRENT_PACKAGE_VERSION.tar.gz"
+        make_dir build
+        cd build || exit
+        execute cmake -DCMAKE_INSTALL_PREFIX="${WORKSPACE}" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_INCLUDEDIR=include -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF ../
+        execute make -j "$MJOBS"
+        execute make install
+
+        build_done "libwebp" "$CURRENT_PACKAGE_VERSION"
+    fi
+    CONFIGURE_OPTIONS+=("--enable-libwebp")
+}
+
+# Last in the image section: openjpeg is another still-image codec, and it is placed after
+# libpng and lcms2 because its BUILD_CODEC executables would link both. Those are turned off
+# here, so the position is only about keeping the section readable.
+build_openjpeg() {
+    if build "openjpeg" "${VER_OPENJPEG[0]}"; then
+        download "https://github.com/uclouvain/openjpeg/archive/refs/tags/v$CURRENT_PACKAGE_VERSION.tar.gz" "openjpeg-$CURRENT_PACKAGE_VERSION.tar.gz"
+        make_dir build
+        cd build || exit
+
+        # BUILD_CODEC builds opj_compress/opj_decompress and their png/tiff/lcms2 dependencies;
+        # nothing here needs the command line tools. BUILD_SHARED_LIBS=OFF plus BUILD_STATIC_LIBS=ON
+        # leaves just libopenjp2.a, and also decides which target the generated libopenjp2.pc
+        # describes.
+        execute cmake -DCMAKE_INSTALL_PREFIX="${WORKSPACE}" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_INCLUDEDIR=include -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_CODEC=OFF -DBUILD_DOC=OFF -DBUILD_TESTING=OFF ../
+        execute make -j "$MJOBS"
+        execute make install
+
+        build_done "openjpeg" "$CURRENT_PACKAGE_VERSION"
+    fi
+
+    # The pkg-config module is "libopenjp2", not "libopenjpeg" - that is the name ffmpeg's configure
+    # asks for (line 7411), and the .pc file installed above matches it. No fixup is needed for the
+    # header either: openjpeg installs it into include/openjpeg-2.5/, but libopenjp2.pc sets
+    # "Cflags: -I${includedir}" with includedir already pointing at that versioned directory, so
+    # ffmpeg's plain "#include <openjpeg.h>" resolves. The generated Libs is "-L${libdir} -lopenjp2"
+    # with "Libs.private: -lm" - no absolute archive paths, and openjpeg is pure C, so no C++
+    # runtime has to be spliced in the way libvmaf and libplacebo need.
+    CONFIGURE_OPTIONS+=("--enable-libopenjpeg")
+}
