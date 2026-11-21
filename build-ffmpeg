@@ -99,8 +99,6 @@ start_build_logging
 . "$SCRIPT_DIR/src/packages/10-build-tools.sh" || fragment_failed packages/10-build-tools.sh
 # shellcheck source=src/packages/20-tls.sh
 . "$SCRIPT_DIR/src/packages/20-tls.sh" || fragment_failed packages/20-tls.sh
-# shellcheck source=src/packages/25-cmake.sh
-. "$SCRIPT_DIR/src/packages/25-cmake.sh" || fragment_failed packages/25-cmake.sh
 # shellcheck source=src/packages/30-video.sh
 . "$SCRIPT_DIR/src/packages/30-video.sh" || fragment_failed packages/30-video.sh
 # shellcheck source=src/packages/40-audio.sh
@@ -113,10 +111,6 @@ start_build_logging
 . "$SCRIPT_DIR/src/packages/60-text-subtitle.sh" || fragment_failed packages/60-text-subtitle.sh
 # shellcheck source=src/packages/70-optical.sh
 . "$SCRIPT_DIR/src/packages/70-optical.sh" || fragment_failed packages/70-optical.sh
-# shellcheck source=src/packages/75-zmq.sh
-. "$SCRIPT_DIR/src/packages/75-zmq.sh" || fragment_failed packages/75-zmq.sh
-# shellcheck source=src/packages/80-hwaccel.sh
-. "$SCRIPT_DIR/src/packages/80-hwaccel.sh" || fragment_failed packages/80-hwaccel.sh
 
 # shellcheck source=src/90-build-order.sh
 . "$SCRIPT_DIR/src/90-build-order.sh" || fragment_failed 90-build-order.sh

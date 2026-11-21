@@ -10,80 +10,41 @@
 # blocks were sequential top-level code. Isolating each package in a subshell
 # would change behavior and is out of scope for this refactor.
 PACKAGE_BUILD_ORDER=(
-    ## build tools
-    giflib
-    pkg_config
-    nasm
+    ## compression and TLS
     zlib
     xz
     bzip2
-    m4
-    autoconf
-    automake
-    libtool
-    # after automake: yasm is built from a commit archive and autogen.sh needs autotools
-    yasm
-    gettext
     openssl
-    gmp
-    nettle
-    gnutls
-    cmake
 
     ## video library
-    meson_and_ninja
     dav1d
     svtav1
-    rav1e
     x264
     x265
-    vvenc
     libvpx
-    xvidcore
     vid_stab
-    frei0r
-    av1
     zimg
     libvmaf
 
     ## audio library
-    lv2
-    waflib
-    serd
-    pcre
-    zix
-    sord
-    sratom
-    lilv
-    ladspa
-    opencore
     lame
     opus
     libogg
     libvorbis
-    libtheora
     fdk_aac
     soxr
-    twolame
     libmysofa
     rubberband
-    libopenmpt
-    libgme
     chromaprint
-    openal
-    libpulse
 
     ## image library
     libpng
     lcms2
     libjxl
     libwebp
-    openjpeg
 
     ## other library
     freetype2
-    libsnappy
-    libssh
     # after openssl and zlib; curl last, because it links the three before it
     nghttp2
     nghttp3
@@ -94,34 +55,13 @@ PACKAGE_BUILD_ORDER=(
     libxml2
     fribidi
     harfbuzz
-    gperf
     fontconfig
     libunibreak
     libass
-    vapoursynth
-    avisynth
-    srt
-    zvbi
 
     ## optical media library
     libudfread
     libbluray
-
-    ## zmq library
-    libzmq
-
-    ## HWaccel library
-    vulkan_headers
-    spirv_headers
-    spirv_tools
-    glslang
-    libplacebo
-    nv_codec
-    vaapi
-    libvpl
-    amf
-    opencl_headers
-    opencl_icd_loader
 
     ## speech recognition
     whisper
@@ -131,20 +71,15 @@ PACKAGE_BUILD_ORDER=(
 ## --disable
 ##
 # Everything in PACKAGE_BUILD_ORDER can be turned off by name except the entries
-# below: the tools that produce the workspace itself, and the TLS stack, which
-# --tls selects instead. Inverting the list this way - protect a few, allow the
-# rest - means a package added later is disableable without anyone remembering
-# to register it, which is the right default for a script that is almost
-# entirely optional codec libraries.
-DISABLE_PROTECTED=" giflib pkg_config nasm yasm zlib xz bzip2 m4 autoconf automake libtool gettext cmake meson_and_ninja openssl gmp nettle gnutls "
+# below, which other packages and FFmpeg itself link. Inverting the list this way -
+# protect a few, allow the rest - means a package added later is disableable without
+# anyone remembering to register it.
+DISABLE_PROTECTED=" zlib xz bzip2 openssl "
 
 # Group names. One name on the command line, several packages behind it, for the
 # clusters where disabling a single member is never what anyone means.
 disable_expand_group() {
     case $1 in
-    lv2) echo "lv2 waflib serd pcre zix sord sratom lilv" ;;
-    vulkan) echo "vulkan_headers spirv_headers spirv_tools glslang libplacebo" ;;
-    opencl) echo "opencl_headers opencl_icd_loader" ;;
     bluray) echo "libudfread libbluray" ;;
     # Also a package name: without curl, the three libraries it links have no other user.
     curl) echo "nghttp2 nghttp3 ngtcp2 curl" ;;
@@ -155,18 +90,17 @@ disable_expand_group() {
 # Packages that fail to configure when the named one is missing, so that
 # disabling a dependency takes its dependents with it instead of failing an hour
 # later. Only relationships that are explicit in the build blocks above are
-# listed: libtheora passes --with-ogg-libraries and --with-vorbis-libraries,
-# libass passes --enable-fontconfig and --enable-libunibreak, fontconfig needs
-# freetype and (on Linux) gperf, libjxl is built with JPEGXL_ENABLE_SKCMS=OFF so
-# it uses lcms2, and curl passes --with-nghttp2, --with-nghttp3 and --with-ngtcp2.
+# listed: libvorbis needs libogg, libass passes --enable-fontconfig and
+# --enable-libunibreak, fontconfig needs freetype, libjxl is built with
+# JPEGXL_ENABLE_SKCMS=OFF so it uses lcms2, and curl passes --with-nghttp2,
+# --with-nghttp3 and --with-ngtcp2.
 # This is not a general dependency solver: a package with an
 # undeclared dependency on another can still be disabled into a broken build.
 disable_dependents_of() {
     case $1 in
-    libogg) echo "libvorbis libtheora" ;;
-    libvorbis) echo "libtheora" ;;
+    libogg) echo "libvorbis" ;;
+    libudfread) echo "libbluray" ;;
     freetype2) echo "fontconfig libass" ;;
-    gperf) echo "fontconfig libass" ;;
     fontconfig | libunibreak | fribidi | harfbuzz) echo "libass" ;;
     lcms2) echo "libjxl" ;;
     nghttp2 | nghttp3 | ngtcp2) echo "curl" ;;
@@ -179,12 +113,6 @@ disable_dependents_of() {
 # with the name passed to build() shows up here as "MISSING" instead of being
 # silently downloaded unverified.
 if $LIST_PACKAGES; then
-    # Packages that fetch no tarball of their own and so carry no VER_ array:
-    # meson and ninja come from pip3. Listed explicitly rather than excusing
-    # every absent array, so that a name which has genuinely drifted out of
-    # sync still reports as MISSING.
-    PACKAGES_WITHOUT_TARBALL=" meson_and_ninja "
-
     echo "Packages in build order:"
     echo ""
     for PACKAGE in "${PACKAGE_BUILD_ORDER[@]}"; do
@@ -192,13 +120,6 @@ if $LIST_PACKAGES; then
         LIST_SHA_REF=$(package_ver_var "$PACKAGE" 1)
         LIST_VERSION="${!LIST_VERSION_REF}"
         LIST_SHA="${!LIST_SHA_REF}"
-
-        case "$PACKAGES_WITHOUT_TARBALL" in
-        *" $PACKAGE "*)
-            printf '  %-22s %-28s %s\n' "$PACKAGE" "-" "no tarball"
-            continue
-            ;;
-        esac
 
         if [ -z "$LIST_VERSION" ]; then
             LIST_STATE="MISSING - no ${LIST_VERSION_REF%%[*} array"
@@ -219,7 +140,7 @@ if $LIST_PACKAGES; then
     echo "${#PACKAGE_BUILD_ORDER[@]} packages, then ffmpeg $FFMPEG_VERSION."
     echo ""
     echo "Every name above can be passed to --disable except those marked"
-    echo "\"always built\". Group names: lv2, vulkan, opencl, bluray, and curl, which"
+    echo "\"always built\". Group names: bluray (libudfread, libbluray), and curl, which"
     echo "also disables nghttp2, nghttp3 and ngtcp2."
     exit 0
 fi
@@ -247,9 +168,6 @@ if [ ${#DISABLE_REQUESTS[@]} -gt 0 ]; then
         case "$DISABLE_PROTECTED" in
         *" $DISABLE_NAME "*)
             echo "Error: $DISABLE_NAME cannot be disabled - the build itself needs it."
-            if [ "$DISABLE_NAME" = "openssl" ] || [ "$DISABLE_NAME" = "gnutls" ]; then
-                echo "Use --tls to choose the other backend instead."
-            fi
             exit 1
             ;;
         esac
@@ -266,7 +184,7 @@ if [ ${#DISABLE_REQUESTS[@]} -gt 0 ]; then
 
         for DISABLE_DEPENDENT in $(disable_dependents_of "$DISABLE_NAME"); do
             # Already disabled, or already queued by another package that needs
-            # it - libtheora is reachable from both libogg and libvorbis, and
+            # it - libass is reachable from several of its dependencies, and
             # saying so twice reads like two different problems.
             case "$DISABLED_PACKAGES" in
             *" $DISABLE_DEPENDENT "*) continue ;;

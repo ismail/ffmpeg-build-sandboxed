@@ -3,6 +3,22 @@
 # fragment is linted on its own, so a global consumed elsewhere looks unused
 # here. The SC2034 disables are per-assignment rather than file-wide on purpose:
 # a blanket one would also hide a global that has become genuinely dead.
+
+# This copy builds on Apple Silicon Macs only. A terminal running under Rosetta reports
+# x86_64 and would build Intel binaries with code paths that were removed from here.
+if [[ "$OSTYPE" != "darwin"* ]]; then
+    echo "This script builds on macOS only."
+    exit 1
+fi
+if [ "$(uname -m)" != "arm64" ]; then
+    if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = "1" ]; then
+        echo "This terminal runs under Rosetta. Run the script from a native (arm64) terminal."
+    else
+        echo "This script builds on Apple Silicon Macs only."
+    fi
+    exit 1
+fi
+
 CWD=$(pwd)
 # shellcheck disable=SC2034 # $PACKAGES is read by later fragments
 PACKAGES="$CWD/packages"
@@ -21,34 +37,15 @@ unset _tmp_probe
 CFLAGS="-I$WORKSPACE/include -Wno-int-conversion"
 # shellcheck disable=SC2034 # $LDFLAGS is read by later fragments
 LDFLAGS="-L$WORKSPACE/lib"
-# shellcheck disable=SC2034 # $LDEXEFLAGS is read by later fragments
-LDEXEFLAGS=""
 # shellcheck disable=SC2034 # $EXTRALIBS is read by later fragments
 EXTRALIBS="-ldl -lpthread -lm -lz"
-# shellcheck disable=SC2034 # $MACOS_SILICON is read by later fragments
-MACOS_SILICON=false
-# shellcheck disable=SC2034 # $MACOS_INTEL is read by later fragments
-MACOS_INTEL=false
-# shellcheck disable=SC2034 # $MACOS_INTEL_BUILD_VARIANT is read by package fragments
-MACOS_INTEL_BUILD_VARIANT=""
-CONFIGURE_OPTIONS=()
+# Video Toolbox is always there on macOS. The package functions add the rest.
+CONFIGURE_OPTIONS=("--enable-videotoolbox")
 # Names passed to --disable, as given on the command line. Group names are
 # expanded to the packages behind them in 90-build-order.sh, which is the first
 # point where PACKAGE_BUILD_ORDER exists to validate them against.
 # shellcheck disable=SC2034 # $DISABLE_REQUESTS is read by later fragments
 DISABLE_REQUESTS=()
-# The TLS backend, "openssl" or "gnutls". Empty until the command line has been
-# parsed; 40-cli.sh makes it openssl unless --tls chose otherwise.
-# ffmpeg's configure refuses both at once ("GnuTLS and OpenSSL must not be
-# enabled at the same time", configure line 4851), hence one variable and not
-# two flags.
-# shellcheck disable=SC2034 # $TLS_BACKEND is read by later fragments
-TLS_BACKEND=""
-# The ggml backend whisper.cpp is compiled for. Exactly one ends up in the static
-# binary (see build_whisper), so it has to suit any machine the binary runs on:
-# "metal" on Apple Silicon, set in the detection below, and "cpu" everywhere else.
-# shellcheck disable=SC2034 # $WHISPER_BACKEND is read by later fragments
-WHISPER_BACKEND="cpu"
 # True once the FFmpeg version to build has been resolved to an actual release -
 # either the latest FFMPEG_MAJOR_VERSION.x release (the default, resolved in
 # 40-cli.sh) or an explicit --ffmpeg-version override. Either way there is no
@@ -75,11 +72,6 @@ OFFLINE=false
 # its archive, and the options it was run with.
 # shellcheck disable=SC2034 # $FETCH_STATE_FILE is read by later fragments
 FETCH_STATE_FILE="$PACKAGES/fetch-only.state"
-# CARGO_HOME for --fetch-only and --offline: the crates fetch_cargo_dependencies
-# downloads for rav1e, kept in packages/ with every other download, where the sandbox
-# can write and --offline finds them. Normal builds keep using the user's own.
-# shellcheck disable=SC2034 # $CARGO_FETCH_HOME is read by later fragments
-CARGO_FETCH_HOME="$PACKAGES/cargo-home"
 # shellcheck disable=SC2034 # $MANPAGES is read by later fragments
 MANPAGES=1
 # shellcheck disable=SC2034 # $CURRENT_PACKAGE_NAME is read by later fragments
@@ -88,8 +80,6 @@ CURRENT_PACKAGE_NAME=""
 CURRENT_PACKAGE_VERSION=0
 # shellcheck disable=SC2034 # $DOWNLOAD_MAX_RETRIES is read by later fragments
 DOWNLOAD_MAX_RETRIES=2
-# shellcheck disable=SC2034 # $SCRIPT_REPO_URL is read by later fragments
-SCRIPT_REPO_URL='https://github.com/markus-perl/ffmpeg-build-script'
 # Set right before an early, pre-build exit (e.g. the default FFmpeg version
 # lookup failing) whose cause is external - a network hiccup, not a script bug -
 # so on_exit() in 30-helpers.sh knows not to print the "please file a bug" hint.
@@ -152,99 +142,30 @@ ffmpeg_at_least() {
     [ "$FFMPEG_VERSION" = "snapshot" ] || version_gte "$FFMPEG_VERSION" "$1"
 }
 
-# Check if version meets minimum requirement (v >= min)
-version_satisfies() {
-    local current="$1"
-    local minimum="$2"
-
-    if ! version_gte "$current" "$minimum"; then
-        return 1
-    fi
-
-    return 0
-}
-
+# An executable on PATH. type -P skips shell functions, such as the cmake wrapper in
+# 30-helpers.sh, which "command -v" would report instead.
 command_exists() {
-    if ! [[ -x $(command -v "$1") ]]; then
-        return 1
-    fi
-
-    return 0
+    [ -n "$(type -P "$1")" ]
 }
 
-# Does the C++ compiler accept this flag? Compiles an empty translation unit to find out.
-# Written for -march feature flags, where "a compiler is installed" and "the compiler
-# knows this architecture" are very different questions - see build_x265.
-cxx_supports_flag() {
-    printf 'int main(void) { return 0; }\n' |
-        "${CXX:-c++}" "$1" -x c++ -c -o /dev/null - >/dev/null 2>&1
-}
-
-# Shared by both macOS branches below: they build C++ packages the same way.
-configure_apple_clangxx() {
-    CXX=$(which clang++)
-    export CXX
-
-    if command_exists "clang++"; then
-        echo "clang++ is installed. Version: $(clang++ --version | head -n 1)"
-    else
-        echo "clang++ is not installed. Please install Xcode."
-        exit 1
-    fi
-}
-
-# Check for Apple Silicon
-if [[ ("$(uname -m)" == "arm64") && ("$OSTYPE" == "darwin"*) ]]; then
-    # If arm64 AND darwin (macOS)
-    export ARCH=arm64
-    export MACOSX_DEPLOYMENT_TARGET=11.0
-    # shellcheck disable=SC2034 # $MACOS_SILICON is read by later fragments
-    MACOS_SILICON=true
-    # shellcheck disable=SC2034 # $WHISPER_BACKEND is read by later fragments
-    WHISPER_BACKEND="metal"
-    echo "Apple Silicon detected."
-
-    # get macos version
-    MACOS_VERSION=$(sw_vers -productVersion)
-    echo "macOS Version: $MACOS_VERSION"
-
-    configure_apple_clangxx
-elif [[ "$OSTYPE" == "darwin"* ]]; then
-    # Keeps Intel builds runnable on older macOS than the build host. Applies to
-    # every package, not just the ones MACOS_INTEL_BUILD_VARIANT covers, so a
-    # workspace built at a higher target needs --cleanup first: ld otherwise
-    # rejects it with "built for newer macOS version than being linked".
-    export MACOSX_DEPLOYMENT_TARGET=11.0
-    # shellcheck disable=SC2034 # $MACOS_INTEL is read by later fragments
-    MACOS_INTEL=true
-    echo "Apple Intel detected."
-    # Goes into the lockfiles of the affected packages, so the Intel-only
-    # configure changes take effect without rebuilding everything. Bump it when
-    # another Intel-specific build input changes.
-    # shellcheck disable=SC2034 # $MACOS_INTEL_BUILD_VARIANT is read by package fragments
-    MACOS_INTEL_BUILD_VARIANT="macos-intel-static-linking-v1"
-
-    configure_apple_clangxx
+# Apple clang from Xcode or its command line tools.
+if ! command_exists "clang++"; then
+    echo "clang++ is not installed. Install Xcode's command line tools: xcode-select --install"
+    exit 1
 fi
+CXX=$(command -v clang++)
+export CXX
+echo "macOS $(sw_vers -productVersion), $(clang++ --version | head -n 1)"
+export ARCH=arm64
+export MACOSX_DEPLOYMENT_TARGET=11.0
 
-# Speed up the process
-# Env Var NUMJOBS overrides automatic detection
-if [[ -n "$NUMJOBS" ]]; then
-    MJOBS="$NUMJOBS"
-elif [[ -f /proc/cpuinfo ]]; then
-    MJOBS=$(grep -c processor /proc/cpuinfo)
-elif [[ "$OSTYPE" == "darwin"* ]]; then
-    MJOBS=$(sysctl -n machdep.cpu.thread_count)
-else
-    # shellcheck disable=SC2034 # $MJOBS is read by later fragments
-    MJOBS=4
-fi
+# NUMJOBS overrides the number of CPU cores.
+# shellcheck disable=SC2034 # $MJOBS is read by later fragments
+MJOBS="${NUMJOBS:-$(sysctl -n hw.ncpu)}"
 
-# Kept out of the job count above, where it used to sit in the darwin branch: setting
-# NUMJOBS then skipped it, and without MACOS_LIBTOOL the x265 step fails on macOS.
-if [[ "$OSTYPE" == "darwin"* ]]; then
-    # shellcheck disable=SC2034 # $CONFIGURE_OPTIONS is read by later fragments
-    CONFIGURE_OPTIONS=("--enable-videotoolbox")
-    # shellcheck disable=SC2034 # $MACOS_LIBTOOL is read by later fragments
-    MACOS_LIBTOOL="$(which libtool)" # gnu libtool is installed in this script and need to avoid name conflict
-fi
+# Apple's libtool, for combining static libraries (build_x265). Homebrew installs GNU
+# libtool as glibtool and glibtoolize, so these names do not collide.
+# shellcheck disable=SC2034 # $MACOS_LIBTOOL is read by later fragments
+MACOS_LIBTOOL=/usr/bin/libtool
+# autoreconf runs "libtoolize" unless told otherwise.
+export LIBTOOLIZE=glibtoolize

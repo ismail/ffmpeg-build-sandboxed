@@ -413,47 +413,12 @@ fetch_git_commit() {
     echo "... Done"
 }
 
-fetch_cargo_dependencies() {
-    # fetch_cargo_dependencies <archive>
-    # --fetch-only's way of getting a Rust package's crates: unpack the (already verified)
-    # archive into a scratch directory and let "cargo fetch --locked" download exactly what
-    # its Cargo.lock names, each crate checked against the checksum recorded there. cargo
-    # fetch downloads and unpacks crates but compiles nothing and runs no build script.
-    # It runs from $PACKAGES, not from inside the unpacked tree, because cargo and rustup
-    # read .cargo/config.toml and rust-toolchain files from the current directory upwards,
-    # and those could name a program to run.
-    CARGO_FETCH_DIR="$PACKAGES/cargo-fetch-$CURRENT_PACKAGE_NAME"
-    rm -rf "$CARGO_FETCH_DIR"
-    mkdir -p "$CARGO_FETCH_DIR"
-    if ! tar -xf "$1" -C "$CARGO_FETCH_DIR" --strip-components 1; then
-        echo "Failed to unpack $1 to read its Cargo.lock" >&2
-        exit 1
-    fi
-    if [ ! -f "$CARGO_FETCH_DIR/Cargo.lock" ]; then
-        echo "$1 has no Cargo.lock, so its dependencies cannot be fetched at pinned versions." >&2
-        exit 1
-    fi
-
-    echo "Fetching the crates in Cargo.lock into $CARGO_FETCH_HOME"
-    if ! (cd "$PACKAGES" && CARGO_HOME="$CARGO_FETCH_HOME" cargo fetch --locked --manifest-path "$CARGO_FETCH_DIR/Cargo.toml"); then
-        echo "cargo fetch failed for $1" >&2
-        exit 1
-    fi
-    rm -rf "$CARGO_FETCH_DIR"
-    echo "... Done"
-}
-
 fetch_package() {
     # fetch_package <package>
     # What --fetch-only runs in place of build_<package>: the same function, in a subshell,
     # with every build step stubbed out. What is left is the gates and the downloads, and
     # download() ends the subshell as soon as the archive is in $PACKAGES, so nothing from
-    # a download is ever run. (The one archive that is unpacked is rav1e's, to read its
-    # Cargo.lock - see fetch_cargo_dependencies.) The gates are evaluated against a workspace in
-    # which nothing has been built yet, so library_exists answers yes: a package that waits
-    # for another one (libbluray for libudfread) is fetched on the assumption that the
-    # other one will be built. A wrong guess costs one unused download, a missing one would
-    # stop --offline.
+    # a download is ever run.
     (
         # shellcheck disable=SC2317,SC2329 # called by the build_ function below
         execute() { :; }
@@ -461,8 +426,6 @@ fetch_package() {
         build_done() { :; }
         # shellcheck disable=SC2317,SC2329 # called by the build_ function below
         apply_inline_patch() { :; }
-        # shellcheck disable=SC2317,SC2329 # called by the build_ function below
-        library_exists() { return 0; }
         "build_$1"
     )
 }
@@ -494,7 +457,7 @@ fetch_state_value() {
 }
 
 print_flags() {
-    echo "Flags: CFLAGS \"$CFLAGS\", CXXFLAGS \"$CXXFLAGS\", LDFLAGS \"$LDFLAGS\", LDEXEFLAGS \"$LDEXEFLAGS\""
+    echo "Flags: CFLAGS \"$CFLAGS\", CXXFLAGS \"$CXXFLAGS\", LDFLAGS \"$LDFLAGS\""
 }
 
 execute() {
@@ -538,17 +501,10 @@ build() {
     # shellcheck disable=SC2034 # read by download() callers in the package fragments
     CURRENT_PACKAGE_VERSION=$2
 
-    # The optional variant covers configure changes that leave the upstream version
-    # alone, such as the Intel macOS linker fixes.
-    BUILD_LOCK_VERSION="$2"
-    if [ -n "$3" ]; then
-        BUILD_LOCK_VERSION+=" $3"
-    fi
-
     # A mismatch always rebuilds: skipping it leaves the old library in workspace/,
     # and FFmpeg then links against something the script no longer requests.
     if [ -f "$PACKAGES/$1.done" ]; then
-        if grep -Fx "$BUILD_LOCK_VERSION" "$PACKAGES/$1.done" >/dev/null; then
+        if grep -Fx "$2" "$PACKAGES/$1.done" >/dev/null; then
             echo "$1 version $2 already built. Remove $PACKAGES/$1.done lockfile to rebuild it."
             return 1
         fi
@@ -558,63 +514,8 @@ build() {
     return 0
 }
 
-library_exists() {
-    pkg-config --exists "$1"
-}
-
-# The compute capability of the installed NVIDIA GPU, in the two-digit form nvcc wants
-# ("12.0" -> 120), or empty when it cannot be determined. Only the first GPU is looked at:
-# ffmpeg cannot produce a multi-architecture CUDA build anyway.
-nvidia_gpu_compute_capability() {
-    if ! command_exists "nvidia-smi"; then
-        return
-    fi
-
-    nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null |
-        head -n 1 |
-        sed -n 's/^ *\([0-9]\{1,\}\)\.\([0-9]\)[0-9]* *$/\1\2/p'
-}
-
-# Whether this nvcc can generate code for a compute capability. Asked by compiling an empty
-# translation unit rather than by mapping toolkit versions to architectures, because the
-# mapping changes with every CUDA release in both directions: old architectures get dropped
-# and new ones added.
-nvcc_supports_compute_capability() {
-    NVCC_PROBE_DIR=$(mktemp -d)
-    : >"$NVCC_PROBE_DIR/probe.cu"
-    if nvcc -gencode "arch=compute_$1,code=sm_$1" -c "$NVCC_PROBE_DIR/probe.cu" \
-        -o "$NVCC_PROBE_DIR/probe.o" >/dev/null 2>&1; then
-        rm -rf "$NVCC_PROBE_DIR"
-        return 0
-    fi
-    rm -rf "$NVCC_PROBE_DIR"
-    return 1
-}
-
-# GCC 15, which Ubuntu 26.04 ships, defaults to -std=gnu23, where "bool", "true" and
-# "false" became keywords. Several of the older packages here use them as struct members
-# or enumeration constants, which C23 rejects outright rather than warning about. Build
-# those as gnu17. Probed once and cached, because the answer cannot change during a run;
-# compilers that predate the option leave it empty and already default to a usable
-# standard. The leading space lets callers append this to an existing CFLAGS.
-PRE_C23_CFLAG=""
-PRE_C23_CFLAG_PROBED=false
-pre_c23_cflag() {
-    if ! $PRE_C23_CFLAG_PROBED; then
-        PRE_C23_CFLAG_PROBED=true
-        if echo 'int main(void) { return 0; }' | "${CC:-cc}" -std=gnu17 -x c - -o /dev/null >/dev/null 2>&1; then
-            PRE_C23_CFLAG=" -std=gnu17"
-        fi
-    fi
-    echo "$PRE_C23_CFLAG"
-}
-
 build_done() {
-    if [ -n "$3" ]; then
-        printf '%s %s\n' "$2" "$3" >"$PACKAGES/$1.done"
-    else
-        echo "$2" >"$PACKAGES/$1.done"
-    fi
+    echo "$2" >"$PACKAGES/$1.done"
 }
 
 verify_binary_type() {
@@ -624,14 +525,7 @@ verify_binary_type() {
 
     BINARY_TYPE=$(file "$WORKSPACE/bin/ffmpeg" | sed -n 's/^.*\:\ \(.*$\)/\1/p')
     echo ""
-    case $BINARY_TYPE in
-    "Mach-O 64-bit executable arm64")
-        echo "Successfully built Apple Silicon for ${OSTYPE}: ${BINARY_TYPE}"
-        ;;
-    *)
-        echo "Successfully built binary for ${OSTYPE}: ${BINARY_TYPE}"
-        ;;
-    esac
+    echo "Built: ${BINARY_TYPE}"
 }
 
 cleanup() {
@@ -656,8 +550,6 @@ BUILD_LOG_FIFO_DIR=""
 BUILD_TEE_PID=""
 # shellcheck disable=SC2034 # set by the entry point's INT/TERM traps, read by on_exit()
 USER_INTERRUPTED=false
-# shellcheck disable=SC2034 # appended by do_update(), read by on_exit()
-EXIT_CLEANUP_DIRS=""
 
 start_build_logging() {
     # Mirrors everything the script prints into $CWD/build.log while keeping it
@@ -690,17 +582,6 @@ stop_build_logging() {
     BUILD_TEE_PID=""
 }
 
-# One line naming the OS release, for the copy-paste block in report_failure().
-os_display_name() {
-    if [[ "$OSTYPE" == "darwin"* ]]; then
-        printf 'macOS %s' "$(sw_vers -productVersion 2>/dev/null)"
-    elif [ -r "/etc/os-release" ]; then
-        sed -n 's/^PRETTY_NAME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' /etc/os-release | head -n 1
-    else
-        uname -s
-    fi
-}
-
 report_failure() {
     echo ""
     echo "========================================================================"
@@ -712,41 +593,29 @@ report_failure() {
         echo "Failed step: $LAST_FAILED_COMMAND"
     fi
     echo ""
-    echo "Please open an issue at https://github.com/markus-perl/ffmpeg-build-script/issues"
-    echo "and include everything between the lines below plus the full build log:"
-    echo "$BUILD_LOG"
+    echo "The full build log is $BUILD_LOG. This is a modified copy of"
+    echo "markus-perl/ffmpeg-build-script, so report problems with it here, not there."
     echo ""
     echo "-------------------- copy from here --------------------"
-    echo "script:   ffmpeg-build-script v$SCRIPT_VERSION (FFmpeg $FFMPEG_VERSION)"
+    echo "script:   ffmpeg-build-script v$SCRIPT_VERSION, sandboxed copy (FFmpeg $FFMPEG_VERSION)"
     echo "invoked:  $PROGNAME $INVOCATION_ARGS"
-    echo "os:       $(os_display_name)"
-    echo "kernel:   $(uname -sr)"
+    echo "os:       macOS $(sw_vers -productVersion 2>/dev/null)"
     echo "arch:     $(uname -m)"
     echo "compiler: $("${CC:-cc}" --version 2>/dev/null | head -n 1)"
     echo "jobs:     $MJOBS"
-    echo "tls:      $TLS_BACKEND"
-    echo "whisper:  $WHISPER_BACKEND"
-    if [ -n "$LDEXEFLAGS" ]; then
-        echo "mode:     full static"
-    fi
     echo "--------------------- copy to here ---------------------"
 }
 
 # Single EXIT handler for every way the script can end: normal completion, a
 # failed build step, Ctrl+C. The entry point installs it with "trap on_exit
 # EXIT", so no fragment may set its own EXIT trap afterwards - it would replace
-# this one, losing the .git restore and the log teardown. do_update() hands its
-# temp dir to EXIT_CLEANUP_DIRS for the same reason.
+# this one, losing the .git restore and the log teardown.
 on_exit() {
     EXIT_STATUS=$?
     # Restore .git even when the build fails and exits early; see 95-ffmpeg.sh.
     if [ -d "$CWD/.git.bak" ]; then
         mv "$CWD/.git.bak" "$CWD/.git"
     fi
-    # shellcheck disable=SC2086 # deliberate word splitting over whitespace-separated dirs
-    for EXIT_DIR in $EXIT_CLEANUP_DIRS; do
-        rm -rf "$EXIT_DIR"
-    done
     # The bug-report hint is only for genuine failures of a supported build: an
     # interrupted run was stopped deliberately, an explicit --ffmpeg-version
     # (snapshot, or a release outside FFMPEG_MAJOR_VERSION.x) is a combination the
@@ -765,188 +634,3 @@ on_exit() {
     return "$EXIT_STATUS"
 }
 
-# Is $1 an older version than $2? Used only to recognize a tree that is ahead of
-# the newest release, so a wrong answer costs a warning and nothing else. Hosts
-# whose sort has no -V fall back to "not older", which reduces the check to the
-# plain equality test the caller already did.
-version_lt() {
-    if ! printf '1.0\n' | sort -V >/dev/null 2>&1; then
-        return 1
-    fi
-
-    [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$1" ]
-}
-
-# latest_script_release_tag
-# Prints the tag ("vX.Y.Z") of the latest ffmpeg-build-script release on GitHub,
-# or fails (nothing printed) if it cannot be resolved. Shared by do_update() and
-# check_for_script_update() so the two never disagree on what "latest" means.
-#
-# "/releases/latest" redirects to "/releases/tag/<tag>", so the tag falls out of
-# the resolved URL. This is the same trick web-install.sh uses, and for the same
-# reason: api.github.com is rate limited to 60/hour per IP, which breaks behind
-# a shared address, and reading its answer would need jq.
-latest_script_release_tag() {
-    LATEST_TAG=""
-    if LATEST_TAG=$(curl -fsSL --connect-timeout 10 --max-time 20 -o /dev/null --write-out '%{url_effective}' \
-        "$SCRIPT_REPO_URL/releases/latest" | sed 's|.*/releases/tag/||'); then
-        case "$LATEST_TAG" in
-        v[0-9]*)
-            [ "$LATEST_TAG" = "${LATEST_TAG#*/}" ] || LATEST_TAG=""
-            ;;
-        *)
-            LATEST_TAG=""
-            ;;
-        esac
-    else
-        LATEST_TAG=""
-    fi
-
-    [ -n "$LATEST_TAG" ] || return 1
-    printf '%s' "$LATEST_TAG"
-}
-
-# Prints a one-time notice if a newer ffmpeg-build-script release exists, and
-# how to get it. Called once at the start of a build. Never blocks or fails the
-# build: a network hiccup here just means the notice is silently skipped.
-check_for_script_update() {
-    UPDATE_CHECK_TAG=$(latest_script_release_tag) || return 0
-    UPDATE_CHECK_VERSION="${UPDATE_CHECK_TAG#v}"
-
-    # version_gte rather than version_lt/sort -V: BSD sort on macOS has no -V,
-    # which would make version_lt silently report "not older" and this would then
-    # advertise a downgrade as the latest release whenever the local tree is
-    # already ahead of the newest tag (SCRIPT_VERSION names the *next* release,
-    # so a tree built from main routinely is).
-    if version_gte "$SCRIPT_VERSION" "$UPDATE_CHECK_VERSION"; then
-        return 0
-    fi
-
-    echo ""
-    echo "A newer version of ffmpeg-build-script is available: $UPDATE_CHECK_TAG (you have v$SCRIPT_VERSION)."
-    # shellcheck disable=SC2154 # $SCRIPT_DIR is exported by the ../build-ffmpeg entry point
-    if [ -d "$SCRIPT_DIR/.git" ]; then
-        echo "Update with: git pull"
-    else
-        echo "Update with: $PROGNAME --update"
-    fi
-    echo ""
-}
-
-# Replace this checkout with the newest release. Deliberately does not build:
-# the caller exits right afterwards, because half of the functions in this shell
-# would then be the old ones while the tree on disk is the new one.
-do_update() {
-    UPDATE_REPO="$SCRIPT_REPO_URL"
-
-    for UPDATE_REQUIRED in curl tar sed; do
-        if ! command_exists "$UPDATE_REQUIRED"; then
-            echo "$UPDATE_REQUIRED not installed." >&2
-            return 1
-        fi
-    done
-
-    # shellcheck disable=SC2154 # $SCRIPT_DIR is exported by the ../build-ffmpeg entry point
-    UPDATE_DIR="$SCRIPT_DIR"
-
-    # A working tree is not ours to overwrite: dropping a release tarball on top
-    # of it would throw away local commits, and git can do this properly anyway.
-    if [ -d "$UPDATE_DIR/.git" ]; then
-        echo "$UPDATE_DIR is a git checkout. Run 'git pull' there instead." >&2
-        return 1
-    fi
-
-    if [ ! -w "$UPDATE_DIR" ]; then
-        echo "$UPDATE_DIR is not writable." >&2
-        echo "Update as the user that owns it, or rerun with sudo." >&2
-        return 1
-    fi
-
-    if ! UPDATE_TAG=$(latest_script_release_tag); then
-        echo "Failed to resolve the latest release of $UPDATE_REPO" >&2
-        return 1
-    fi
-
-    UPDATE_VERSION="${UPDATE_TAG#v}"
-
-    if [ "$UPDATE_VERSION" = "$SCRIPT_VERSION" ]; then
-        echo "Already up to date ($UPDATE_TAG)."
-        return 0
-    fi
-
-    # SCRIPT_VERSION names the *next* release, so a tree built from main is
-    # routinely ahead of the newest tag. Updating then is a downgrade, which is
-    # a legitimate thing to ask for - just worth saying out loud.
-    if version_lt "$UPDATE_VERSION" "$SCRIPT_VERSION"; then
-        echo "Warning: the latest release $UPDATE_TAG is older than this tree (v$SCRIPT_VERSION)."
-    fi
-
-    echo "Updating from v$SCRIPT_VERSION to $UPDATE_TAG"
-
-    # Staged inside the tree being replaced so the final move is a rename within
-    # one filesystem rather than a copy across two.
-    if ! UPDATE_TMP=$(mktemp -d "$UPDATE_DIR/.update.XXXXXX"); then
-        echo "Failed to create a temporary directory in $UPDATE_DIR" >&2
-        return 1
-    fi
-
-    # Removed by on_exit() rather than through a trap of its own: setting an
-    # EXIT trap here would replace the entry point's, losing the .git restore,
-    # the failure report and the log teardown.
-    # shellcheck disable=SC2034 # read by on_exit() in this fragment
-    EXIT_CLEANUP_DIRS+=" $UPDATE_TMP"
-
-    if ! curl -fsSL -o "$UPDATE_TMP/release.tar.gz" "$UPDATE_REPO/archive/refs/tags/$UPDATE_TAG.tar.gz"; then
-        echo "Failed to download $UPDATE_REPO/archive/refs/tags/$UPDATE_TAG.tar.gz" >&2
-        return 1
-    fi
-
-    # --strip-components=1 (GNU and BSD tar) drops the archive's top-level
-    # directory, so the tree lands directly in the staging directory.
-    if ! tar -xzf "$UPDATE_TMP/release.tar.gz" -C "$UPDATE_TMP" --strip-components=1; then
-        echo "Failed to extract the release archive" >&2
-        return 1
-    fi
-
-    # Nothing is destroyed before the download is known to be complete. A
-    # truncated archive must leave the existing installation alone rather than
-    # half-replace it.
-    if [ ! -f "$UPDATE_TMP/build-ffmpeg" ] || [ ! -f "$UPDATE_TMP/src/00-header.sh" ]; then
-        echo "The downloaded release is incomplete, keeping the current version." >&2
-        return 1
-    fi
-
-    # src/ is replaced wholesale rather than overlaid: a fragment that the new
-    # release renamed or dropped would otherwise stay behind, and the entry
-    # point's source list is explicit precisely so such orphans stay inert.
-    # packages/ and workspace/ are the user's build state and are never touched.
-    rm -rf "$UPDATE_DIR/src"
-    if ! mv "$UPDATE_TMP/src" "$UPDATE_DIR/src"; then
-        echo "Failed to install the new src/ into $UPDATE_DIR" >&2
-        return 1
-    fi
-
-    # Overwriting build-ffmpeg under a running shell is safe - it was read in
-    # full at startup and is not consulted again - but the caller has to exit
-    # right after this rather than go on to build, because the functions already
-    # in memory are the old release's while src/ on disk is the new one.
-    # The second pattern picks up the dotfiles; both are guarded with -e because
-    # an unmatched glob expands to itself.
-    rm -f "$UPDATE_TMP/release.tar.gz"
-    for UPDATE_FILE in "$UPDATE_TMP"/* "$UPDATE_TMP"/.[!.]*; do
-        if [ -e "$UPDATE_FILE" ]; then
-            mv -f "$UPDATE_FILE" "$UPDATE_DIR/"
-        fi
-    done
-
-    chmod +x "$UPDATE_DIR/build-ffmpeg"
-
-    echo ""
-    echo "Updated to $UPDATE_TAG."
-    echo ""
-    echo "Packages whose version changed will be rebuilt automatically on the next"
-    echo "build. To start from a clean tree instead:"
-    echo ""
-    echo "  ./build-ffmpeg --cleanup --build"
-    echo ""
-}

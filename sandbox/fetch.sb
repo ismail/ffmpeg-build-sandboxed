@@ -1,8 +1,8 @@
 ;; sandbox-exec profile for phase 1 of sandbox-build: build-ffmpeg --fetch-only.
 ;;
-;; That phase runs only this repository's own script, curl, git fetch and cargo
-;; fetch: it looks up the FFmpeg release and downloads and checksums archives,
-;; commits and crates, but runs nothing from them. It needs the network. What it
+;; That phase runs only this repository's own script, curl and git fetch: it looks
+;; up the FFmpeg release and downloads and checksums archives and commits, but runs
+;; nothing from them. It needs the network. What it
 ;; does not need is to write anywhere but the build directory, or to read
 ;; credentials, so those are denied as in build.sb.
 ;;

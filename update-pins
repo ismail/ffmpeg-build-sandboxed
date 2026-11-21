@@ -19,8 +19,6 @@
 #   --check   show what would change, and change nothing
 
 UPSTREAM_REPO="https://github.com/markus-perl/ffmpeg-build-script"
-# Pins upstream has that this package dropped on purpose.
-UPSTREAM_IGNORED="VER_OPENH264 VER_LIBSDL"
 # Pins only this package has, looked up on GitHub: variable, repository, tag prefix, URL.
 # In the URL, @V@ is the version and @V_@ the version with underscores (curl's tags).
 OWN_PINS="
@@ -156,10 +154,14 @@ done
 ours_major=$(sed -n 's/^FFMPEG_MAJOR_VERSION=//p' "$SCRIPT_DIR/src/00-header.sh")
 upstream_major=$(git -C "$WORK/upstream" show "$LATEST:src/00-header.sh" | sed -n 's/^FFMPEG_MAJOR_VERSION=//p')
 
+# Packages upstream added since $BASE. The ones it already had then and this package does
+# not were left out on purpose.
+git -C "$WORK/upstream" show "$BASE:src/10-versions.sh" >"$WORK/base-versions" ||
+    die "upstream $BASE has no src/10-versions.sh"
 UPSTREAM_ONLY=""
 for name in $(grep -oE '^VER_[A-Z0-9_]+=' "$WORK/upstream-versions" | tr -d =); do
     grep -q "^$name=" "$VERSIONS" && continue
-    case " $UPSTREAM_IGNORED " in *" $name "*) continue ;; esac
+    grep -q "^$name=" "$WORK/base-versions" && continue
     UPSTREAM_ONLY="$UPSTREAM_ONLY $name"
 done
 
@@ -225,7 +227,7 @@ else
 fi
 if [ -n "$UPSTREAM_ONLY" ]; then
     echo ""
-    echo "Upstream builds these and this package does not (adding one needs its build steps too):"
+    echo "Upstream added these since $BASE (adding one here needs its build steps too):"
     echo "  $UPSTREAM_ONLY"
 fi
 if [ -n "$upstream_major" ] && [ "$upstream_major" != "$ours_major" ]; then

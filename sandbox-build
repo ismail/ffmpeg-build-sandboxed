@@ -11,8 +11,8 @@
 # In both phases nothing outside the build directory is writable, and a few credential
 # stores in the home directory are unreadable (sandbox/fetch.sb, sandbox/build.sb).
 #
-# Phase 1 runs only this repository's script, curl, git fetch and cargo fetch: it resolves the
-# FFmpeg release and downloads and checksums every archive, and runs nothing from them.
+# Phase 1 runs only this repository's script, curl and git fetch: it resolves the FFmpeg
+# release and downloads and checksums every archive, and runs nothing from them.
 # Between the phases, FFmpeg's PGP signature is checked, and the build stops unless it
 # is a good signature from FFmpeg's release key.
 # Phase 2 extracts, configures and compiles everything, and so runs the third-party
@@ -51,10 +51,8 @@ usage() {
     echo ""
     echo "FFmpeg's PGP signature is always checked: gpg and FFmpeg's release key"
     echo "($FFMPEG_SIGNING_KEY) in your keyring are required."
-    echo "Neither phase installs tools; install these beforehand to build what needs them:"
-    echo "  meson, ninja      dav1d, libvmaf, rubberband, libbluray, libplacebo, LV2"
-    echo "  rust, cargo-c     rav1e (its crates are fetched in phase 1)"
-    echo "for example: brew install gnupg meson ninja rust cargo-c"
+    echo "Neither phase installs tools. Install the build tools beforehand:"
+    echo "  brew install gnupg pkgconf cmake meson ninja autoconf automake libtool"
 }
 
 die() {

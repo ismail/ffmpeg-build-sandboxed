@@ -71,7 +71,7 @@ build_libjxl() {
 
 build_libwebp() {
     if build "libwebp" "${VER_LIBWEBP[0]}"; then
-        # libwebp can fail to compile on Ubuntu if these flags were left set to CFLAGS
+        # build_libpng exported CPPFLAGS for its own configure. Cleared so it goes no further.
         CPPFLAGS=
         download "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-$CURRENT_PACKAGE_VERSION.tar.gz" "libwebp-$CURRENT_PACKAGE_VERSION.tar.gz"
         make_dir build
@@ -83,34 +83,4 @@ build_libwebp() {
         build_done "libwebp" "$CURRENT_PACKAGE_VERSION"
     fi
     CONFIGURE_OPTIONS+=("--enable-libwebp")
-}
-
-# Last in the image section: openjpeg is another still-image codec, and it is placed after
-# libpng and lcms2 because its BUILD_CODEC executables would link both. Those are turned off
-# here, so the position is only about keeping the section readable.
-build_openjpeg() {
-    if build "openjpeg" "${VER_OPENJPEG[0]}"; then
-        download "https://github.com/uclouvain/openjpeg/archive/refs/tags/v$CURRENT_PACKAGE_VERSION.tar.gz" "openjpeg-$CURRENT_PACKAGE_VERSION.tar.gz"
-        make_dir build
-        cd build || exit
-
-        # BUILD_CODEC builds opj_compress/opj_decompress and their png/tiff/lcms2 dependencies;
-        # nothing here needs the command line tools. BUILD_SHARED_LIBS=OFF plus BUILD_STATIC_LIBS=ON
-        # leaves just libopenjp2.a, and also decides which target the generated libopenjp2.pc
-        # describes.
-        execute cmake -DCMAKE_INSTALL_PREFIX="${WORKSPACE}" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_INCLUDEDIR=include -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_CODEC=OFF -DBUILD_DOC=OFF -DBUILD_TESTING=OFF ../
-        execute make -j "$MJOBS"
-        execute make install
-
-        build_done "openjpeg" "$CURRENT_PACKAGE_VERSION"
-    fi
-
-    # The pkg-config module is "libopenjp2", not "libopenjpeg" - that is the name ffmpeg's configure
-    # asks for (line 7411), and the .pc file installed above matches it. No fixup is needed for the
-    # header either: openjpeg installs it into include/openjpeg-2.5/, but libopenjp2.pc sets
-    # "Cflags: -I${includedir}" with includedir already pointing at that versioned directory, so
-    # ffmpeg's plain "#include <openjpeg.h>" resolves. The generated Libs is "-L${libdir} -lopenjp2"
-    # with "Libs.private: -lm" - no absolute archive paths, and openjpeg is pure C, so no C++
-    # runtime has to be spliced in the way libvmaf and libplacebo need.
-    CONFIGURE_OPTIONS+=("--enable-libopenjpeg")
 }

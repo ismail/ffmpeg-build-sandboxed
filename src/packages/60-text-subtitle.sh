@@ -7,7 +7,7 @@ build_libxml2() {
     # libxml2 is required by ffmpeg for the DASH and IMF demuxers, and is used here as
     # fontconfig's XML parser so that expat is not needed as well.
     if build "libxml2" "${VER_LIBXML2[0]}"; then
-        # As with gnutls, the series directory is derived from the pinned version.
+        # The series directory is derived from the pinned version.
         download "https://download.gnome.org/sources/libxml2/${CURRENT_PACKAGE_VERSION%.*}/libxml2-$CURRENT_PACKAGE_VERSION.tar.xz"
         execute ./configure --prefix="${WORKSPACE}" --disable-shared --enable-static --without-python --without-debug --without-docs
         execute make -j "$MJOBS"
@@ -57,22 +57,6 @@ build_harfbuzz() {
     CONFIGURE_OPTIONS+=("--enable-libharfbuzz")
 }
 
-build_gperf() {
-    # fontconfig generates fcgenericfamily.h with gperf, which is not shipped in the tarball.
-    # macOS has gperf in /usr/bin, but a minimal Linux install usually does not, so build it here.
-    if build "gperf" "${VER_GPERF[0]}"; then
-        DOWNLOAD_SOURCES=(
-            "https://ftp.gnu.org/gnu/gperf/gperf-$CURRENT_PACKAGE_VERSION.tar.gz"
-            "https://ftpmirror.gnu.org/gnu/gperf/gperf-$CURRENT_PACKAGE_VERSION.tar.gz"
-        )
-        download "${DOWNLOAD_SOURCES[@]}"
-        execute ./configure --prefix="${WORKSPACE}"
-        execute make -j "$MJOBS"
-        execute make install
-        build_done "gperf" "$CURRENT_PACKAGE_VERSION"
-    fi
-}
-
 build_fontconfig() {
     # The fontconfig configuration is installed inside the workspace, so a relocated binary
     # falls back to fontconfig's built-in font directories.
@@ -110,82 +94,4 @@ build_libass() {
         build_done "libass" "$CURRENT_PACKAGE_VERSION"
     fi
     CONFIGURE_OPTIONS+=("--enable-libass")
-}
-
-build_vapoursynth() {
-    if build "VapourSynth" "${VER_VAPOURSYNTH[0]}"; then
-        # VapourSynth library is loaded dynamically by ffmpeg if a VapourSynth script is opened
-        # no need to build it at compile team, only headers need to be installed
-        download "https://github.com/vapoursynth/vapoursynth/archive/R$CURRENT_PACKAGE_VERSION.tar.gz"
-        execute mkdir -p "${WORKSPACE}/include/vapoursynth"
-        execute cp -r "include/." "${WORKSPACE}/include/vapoursynth/"
-        build_done "VapourSynth" "$CURRENT_PACKAGE_VERSION"
-    fi
-
-    CONFIGURE_OPTIONS+=("--enable-vapoursynth")
-}
-
-build_avisynth() {
-
-    # AviSynth+ is loaded dynamically by ffmpeg if an AviSynth script is opened,
-    # so only the headers need to be installed. ffmpeg requires 3.7.3 or newer and
-    # looks for avisynth/avisynth_c.h and avisynth/avs/version.h.
-    if build "avisynth" "${VER_AVISYNTH[0]}"; then
-        download "https://github.com/AviSynth/AviSynthPlus/archive/refs/tags/v$CURRENT_PACKAGE_VERSION.tar.gz" "AviSynthPlus-$CURRENT_PACKAGE_VERSION.tar.gz"
-        execute cmake -DCMAKE_INSTALL_PREFIX="${WORKSPACE}" -DHEADERS_ONLY=ON -B build/
-        # VersionGen generates avs/version.h and avs/arch.h, which the install step
-        # expects but which are not part of the default target.
-        execute cmake --build build/ --target VersionGen
-        execute cmake --build build/ --target install
-        build_done "avisynth" "$CURRENT_PACKAGE_VERSION"
-    fi
-    CONFIGURE_OPTIONS+=("--enable-avisynth")
-}
-
-# SRT's AES encryption needs a crypto library. Upstream's USE_ENCLIB defaults to
-# "openssl-evp" and this builds against the workspace OpenSSL, so libsrt goes away under
-# --tls=gnutls - a dependency guard of the same shape as build_libssh's, not a licence one.
-#
-# USE_ENCLIB=gnutls is a first-class upstream option and does configure cleanly against the
-# workspace (it resolves "gnutls nettle" through pkg-config, CMakeLists.txt:372), but it does
-# not compile: haicrypt/cryspr-gnutls.h typedefs CRYSPR_AESCTX to nettle's "struct aes_ctx",
-# the legacy AES context that nettle 4.0 removed, so cryspr.c dies on an incomplete type.
-# Verified against srt 1.5.7 and nettle 4.0 (the typedef is unchanged). Building OpenSSL
-# anyway just for SRT would defeat the point of asking for GnuTLS, so SRT is skipped instead.
-build_srt() {
-    if [ "$TLS_BACKEND" != "openssl" ]; then
-        echo "Skipping libsrt: its encryption layer needs OpenSSL, and --tls=$TLS_BACKEND was requested."
-        return
-    fi
-
-    if build "srt" "${VER_SRT[0]}"; then
-        download "https://github.com/Haivision/srt/archive/v$CURRENT_PACKAGE_VERSION.tar.gz" "srt-$CURRENT_PACKAGE_VERSION.tar.gz"
-
-        export OPENSSL_ROOT_DIR="${WORKSPACE}"
-        export OPENSSL_LIB_DIR="${WORKSPACE}"/lib
-        export OPENSSL_INCLUDE_DIR="${WORKSPACE}"/include/
-        execute cmake . -DCMAKE_INSTALL_PREFIX="${WORKSPACE}" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_INCLUDEDIR=include -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DENABLE_APPS=OFF -DUSE_STATIC_LIBSTDCXX=ON
-        execute make -j "$MJOBS"
-        execute make install
-
-        if [ -n "$LDEXEFLAGS" ]; then
-            sed -i.backup 's/-lgcc_s/-lgcc_eh/g' "${WORKSPACE}"/lib/pkgconfig/srt.pc # The -i.backup is intended and required on MacOS: https://stackoverflow.com/questions/5694228/sed-in-place-flag-that-works-both-on-mac-bsd-and-linux
-        fi
-
-        build_done "srt" "$CURRENT_PACKAGE_VERSION"
-    fi
-    CONFIGURE_OPTIONS+=("--enable-libsrt")
-}
-
-build_zvbi() {
-
-    if build "zvbi" "${VER_ZVBI[0]}"; then
-        download "https://github.com/zapping-vbi/zvbi/archive/refs/tags/v$CURRENT_PACKAGE_VERSION.tar.gz" "zvbi-$CURRENT_PACKAGE_VERSION.tar.gz"
-        execute ./autogen.sh --prefix="${WORKSPACE}"
-        execute ./configure CFLAGS="-I${WORKSPACE}/include/libpng16 ${CFLAGS}" --prefix="${WORKSPACE}" --enable-static --disable-shared
-        execute make -j "$MJOBS"
-        execute make install
-        build_done "zvbi" "$CURRENT_PACKAGE_VERSION"
-    fi
-    CONFIGURE_OPTIONS+=("--enable-libzvbi")
 }

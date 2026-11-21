@@ -4,16 +4,13 @@ usage() {
     echo "Options:"
     echo "  -h, --help                     Display usage information"
     echo "      --version                  Display version information"
-    echo "      --update                   Update this script to the latest release and exit"
     echo "      --list-packages            List the packages in build order, with versions"
     echo "  -b, --build                    Starts the build process"
     echo "      --fetch-only               Download and verify every source the build needs, then stop."
     echo "                                 Nothing is extracted, configured or compiled. Give it the"
     echo "                                 same options the build will get."
     echo "      --offline                  With --build: never use the network. Every source must"
-    echo "                                 already be in packages/, from --fetch-only. Nothing is"
-    echo "                                 installed with brew, pip or cargo: meson, ninja and, for"
-    echo "                                 rav1e, cargo-c are used only if already installed."
+    echo "                                 already be in packages/, from --fetch-only."
     echo "                                 sandbox-build runs both phases in a macOS sandbox."
     echo "      --disable=NAME[,NAME...]   Do not build these libraries. Repeatable."
     echo "                                 --list-packages shows every name that can be disabled."
@@ -26,25 +23,21 @@ usage() {
     echo "                                 not just $FFMPEG_MAJOR_VERSION.x. No release is checksum-verified;"
     echo "                                 the library versions this script builds were chosen and"
     echo "                                 tested against $FFMPEG_MAJOR_VERSION.x."
-    echo "      --tls=BACKEND              TLS backend for https/tls/dtls: gnutls or openssl"
-    echo "                                 Default: openssl."
     echo "  -c, --cleanup                  Remove all working dirs"
     echo "      --small                    Prioritize small size over speed and usability; don't build manpages"
-    echo "      --full-static              Build a full static FFmpeg binary (eg. glibc, pthreads etc...) **only Linux**"
-    echo "                                 Note: Because of the NSS (Name Service Switch), glibc does not recommend static links."
     echo "      --skip-install             Don't install the FFmpeg and FFprobe binaries to your system"
     echo "      --auto-install             Install the FFmpeg and FFprobe binaries to your system"
     echo "                                 Note: Without --skip-install or --auto-install the script will prompt you to install."
     echo ""
 }
 
-echo "ffmpeg-build-script v$SCRIPT_VERSION"
-echo "========================="
+echo "ffmpeg-build-script v$SCRIPT_VERSION, sandboxed copy for Apple Silicon"
+echo "==================================================================="
 echo ""
 
 # Picked out before the loop, wherever they appear on the command line, because they
 # change how other options are handled while those are parsed: --ffmpeg-version asks
-# ffmpeg.org whether the release exists, and --update downloads a new release.
+# ffmpeg.org whether the release exists.
 for CLI_ARG in "$@"; do
     case $CLI_ARG in
     --fetch-only) FETCH_ONLY=true ;;
@@ -65,17 +58,6 @@ while (($# > 0)); do
     --version)
         echo "$SCRIPT_VERSION"
         exit 0
-        ;;
-    --update)
-        if $OFFLINE; then
-            echo "Error: --update downloads the latest release, which --offline rules out."
-            exit 1
-        fi
-        # Exits either way: the tree on disk no longer matches the functions
-        # this shell already sourced, so nothing may run after a successful
-        # update.
-        do_update
-        exit $?
         ;;
     --list-packages)
         # Only recorded here. The VER_ arrays live next to their build_
@@ -142,23 +124,12 @@ while (($# > 0)); do
         fi
         shift
         ;;
-    --tls=*)
-        TLS_BACKEND="${1#*=}"
-        case $TLS_BACKEND in
-        gnutls | openssl) ;;
-        *)
-            echo "Error: --tls accepts \"gnutls\" or \"openssl\", not \"$TLS_BACKEND\"."
-            exit 1
-            ;;
-        esac
-        shift
-        ;;
     --disable=*)
         # Split on commas so both --disable=a,b and --disable=a --disable=b work.
         # Validated in 90-build-order.sh, against the package list itself.
         DISABLE_ARG="${1#*=}"
         if [ -z "$DISABLE_ARG" ]; then
-            echo "Error: --disable needs at least one name, e.g. --disable=rav1e."
+            echo "Error: --disable needs at least one name, e.g. --disable=whisper."
             exit 1
         fi
         IFS=',' read -r -a DISABLE_ARG_NAMES <<<"$DISABLE_ARG"
@@ -167,16 +138,6 @@ while (($# > 0)); do
         ;;
     -c | --cleanup)
         cflag='-c'
-        shift
-        ;;
-    --full-static)
-        if [[ "$OSTYPE" == "darwin"* ]]; then
-            echo "Error: A full static binary can only be build on Linux."
-            exit 1
-        fi
-        LDEXEFLAGS="-static -fPIC"
-        CFLAGS+=" -fPIC"
-        CXXFLAGS+=" -fPIC"
         shift
         ;;
     --small)
@@ -233,17 +194,23 @@ if $LIST_PACKAGES; then
     return 0
 fi
 
-# Needed by both check_for_script_update() below and the default FFmpeg version
-# lookup further down, so it is checked here rather than with the other
-# preflight tools near the end of this fragment. --offline uses neither.
-if ! $OFFLINE && ! command_exists "curl"; then
-    echo "curl not installed."
-    exit 1
-fi
-
-# Best-effort, never fatal - see check_for_script_update() in 30-helpers.sh.
+# The tools the build runs, from Xcode's command line tools and Homebrew. Checked here,
+# before the FFmpeg version lookup, so a missing one is reported in a second.
+# git is only needed to fetch libjxl's dependencies, curl only for downloads.
+MISSING_TOOLS=""
+for TOOL in make pkg-config cmake meson ninja autoreconf aclocal glibtoolize; do
+    command_exists "$TOOL" || MISSING_TOOLS+=" $TOOL"
+done
 if ! $OFFLINE; then
-    check_for_script_update
+    for TOOL in curl git; do
+        command_exists "$TOOL" || MISSING_TOOLS+=" $TOOL"
+    done
+fi
+if [ -n "$MISSING_TOOLS" ]; then
+    echo "Missing:$MISSING_TOOLS. Install them with"
+    echo "  xcode-select --install"
+    echo "  brew install pkgconf cmake meson ninja autoconf automake libtool"
+    exit 1
 fi
 
 # No --ffmpeg-version override: resolve the latest release of the major version
@@ -319,33 +286,6 @@ if $FFMPEG_UNPINNED; then
     echo ""
 fi
 
-# OpenSSL is the default because libsrt and libssh are built against it, and neither
-# has ever been built any other way in this script.
-if [ -z "$TLS_BACKEND" ]; then
-    TLS_BACKEND="openssl"
-fi
-echo "TLS backend: $TLS_BACKEND"
-
-# These packages are built against the workspace OpenSSL and go away with it:
-# libssh, whose cmake picks between OpenSSL, gcrypt and mbedTLS and has no GnuTLS
-# backend at all, libsrt, whose GnuTLS backend does not compile against the
-# pinned nettle (see build_srt), and the libcurl stack, which could use GnuTLS but
-# is only built against OpenSSL here (see libcurl_stack_wanted). Said once here
-# rather than as a surprise in the build log an hour later.
-if [ "$TLS_BACKEND" = "gnutls" ]; then
-    echo "Note: libssh (sftp://) will be skipped - it needs OpenSSL."
-    echo "Note: libsrt will be skipped - its encryption layer needs OpenSSL."
-    if ffmpeg_at_least "9.1"; then
-        echo "Note: libcurl (HTTP/2 and HTTP/3) will be skipped - this script builds it against OpenSSL only."
-    fi
-fi
-
-echo "whisper.cpp backend: $WHISPER_BACKEND"
-
-if [ -n "$LDEXEFLAGS" ]; then
-    echo "Start the build in full static mode."
-fi
-
 mkdir -p "$PACKAGES"
 # Create the workspace subdirectories up front. CFLAGS and LDFLAGS point at
 # include/ and lib/ from the very first package, and a -L pointing at a
@@ -356,44 +296,8 @@ mkdir -p "$WORKSPACE" "$WORKSPACE"/lib/pkgconfig "$WORKSPACE"/include "$WORKSPAC
 
 export PATH="${WORKSPACE}/bin:$PATH"
 
-PKG_CONFIG_PATH="$WORKSPACE/lib/pkgconfig"
-# Only Intel macOS skips the host dirs: its Homebrew installs into /usr/local and
-# collides with the workspace prefix. Silicon Homebrew lives in /opt/homebrew, which
-# is on neither list, so it keeps them.
-if ! $MACOS_INTEL; then
-    # The Debian/Ubuntu multiarch directory, e.g. x86_64-linux-gnu or aarch64-linux-gnu. This
-    # used to be hardcoded to x86_64-linux-gnu, which meant that on an arm64 Linux host none of
-    # the system .pc files were on the search path at all: build_pkg_config configures its own
-    # pkg-config with --with-pc-path pointing at the workspace, so PKG_CONFIG_PATH is the only
-    # way system packages are ever found. Every library this script probes for rather than
-    # builds - libva in build_vaapi, alsa in build_openal, libpulse in build_libpulse - silently
-    # failed its check and disabled itself on arm64, with no message. Ask the compiler rather
-    # than deriving it from uname: it is the same value dpkg-architecture reports, and it stays
-    # empty on distributions that do not use multiarch, where the plain /usr/lib entries below
-    # are what matches. Computed inside the guard because nothing outside it reads the value.
-    MULTIARCH_DIR="$("${CC:-cc}" -print-multiarch 2>/dev/null)"
-    if [ -n "$MULTIARCH_DIR" ]; then
-        PKG_CONFIG_PATH+=":/usr/local/lib/${MULTIARCH_DIR}/pkgconfig:/usr/lib/${MULTIARCH_DIR}/pkgconfig"
-    fi
-    PKG_CONFIG_PATH+=":/usr/local/lib/pkgconfig:/usr/local/share/pkgconfig"
-    PKG_CONFIG_PATH+=":/usr/lib/pkgconfig:/usr/share/pkgconfig:/usr/lib64/pkgconfig"
-fi
-export PKG_CONFIG_PATH
-
-if ! command_exists "make"; then
-    echo "make not installed."
-    exit 1
-fi
-
-if ! command_exists "g++"; then
-    echo "g++ not installed."
-    exit 1
-fi
-
-if ! command_exists "cargo"; then
-    echo "cargo not installed. rav1e encoder will not be available."
-fi
-
-if ! command_exists "python3"; then
-    echo "python3 command not found. Lv2 filter and dav1d decoder will not be available."
-fi
+# pkg-config (Homebrew's pkgconf) sees only what is built here. PKG_CONFIG_LIBDIR
+# replaces its default search path, which would also find Homebrew's .pc files, and
+# with them libraries that are not static and not part of macOS.
+export PKG_CONFIG_LIBDIR="$WORKSPACE/lib/pkgconfig:$WORKSPACE/share/pkgconfig"
+export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"

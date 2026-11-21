@@ -2,7 +2,7 @@ build-ffmpeg, sandboxed
 =======================
 
 A trimmed copy of [markus-perl/ffmpeg-build-script](https://github.com/markus-perl/ffmpeg-build-script)
-(MIT licence, see [LICENSE](LICENSE)), changed to build a **static** FFmpeg on **macOS** inside
+(MIT licence, see [LICENSE](LICENSE)), changed to build a **static** FFmpeg on **Apple Silicon Macs** inside
 macOS's sandbox: downloads in one phase, the build in a second phase without network access, and
 no writes outside the build directory in either. The **non-free and GPL codecs** are always
 included (see https://ffmpeg.org/legal.html).
@@ -16,10 +16,18 @@ original are not.
 * `sandbox-build` and the `--fetch-only` / `--offline` phases it runs, with FFmpeg's PGP
   signature always checked in between.
 * GPL and non-free codecs always on, with no option to turn them off.
-* openh264 removed (x264 covers H.264 encoding).
-* rav1e built offline with cargo-c, from crates fetched in phase 1.
-* xHE-AAC encoding with FFmpeg 9.1 and fdk-aac 3.0, and whisper.cpp always built (Metal on
-  Apple Silicon).
+* Apple Silicon only. The Linux, Intel Mac, CUDA, VAAPI, AMF, Intel VPL and OpenCL code is
+  removed, and so are `--full-static`, `--update` and the check for new releases of the original.
+* The build tools come from Homebrew instead of being compiled from source: pkg-config (pkgconf),
+  cmake, meson, ninja, autoconf, automake and libtool. nasm, yasm, m4, gettext and gperf are not
+  needed on Apple Silicon. pkg-config is restricted to the build's own libraries.
+* OpenSSL is the only TLS library; GnuTLS and `--tls` are removed.
+* Libraries removed: openh264, rav1e, aom, vvenc, xvidcore, twolame, opencore-amr, libtheora,
+  openjpeg, openal, libopenmpt, libgme, libsnappy, libssh, libsrt, libzmq, zvbi, frei0r, LADSPA,
+  LV2, VapourSynth, AviSynth, Vulkan and libplacebo. FFmpeg's own encoders and decoders cover
+  most of them; see [Supported codecs and libraries](#supported-codecs-and-libraries) for what is
+  built.
+* xHE-AAC encoding with FFmpeg 9.1 and fdk-aac 3.0, and whisper.cpp always built with Metal.
 * libjxl's highway and brotli fetched in phase 1 instead of by its `deps.sh` during the build.
 * libcurl with HTTP/2 and HTTP/3, for FFmpeg 9.1's `libcurl` protocol.
 * Parallel `make` for the packages that ran it single-threaded.
@@ -27,9 +35,9 @@ original are not.
   not support SDL3 yet. `ffmpeg` and `ffprobe` are unaffected.
 * OpenSSL looks for CA certificates in `/etc/ssl`, where macOS keeps them. FFmpeg 9.1 verifies
   certificates by default, and with the original's workspace path every `https://` URL failed.
-* The `CFLAGS` that pkg-config 0.29.2 needs on macOS are no longer exported to every later
-  package. Exported, they replaced autoconf's default `-O2`, so those libraries were built
-  without optimization.
+* `CFLAGS` is no longer exported to the library builds. The original exported it from the
+  pkg-config and dav1d steps, which replaced autoconf's default `-O2`, so the libraries built
+  after them were not optimized.
 
 ## Disclaimer And Data Privacy Notice
 
@@ -49,15 +57,15 @@ By downloading and using this script, you are fully aware of this.
   $ xcode-select --install
   ```
 
-* From Homebrew, the tools the sandboxed build cannot install itself, and FFmpeg's release key:
+* The build tools from Homebrew, and FFmpeg's release key:
 
   ```bash
-  $ brew install gnupg meson ninja rust cargo-c
+  $ brew install gnupg pkgconf cmake meson ninja autoconf automake libtool
   $ gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys FCF986EA15E6E293A5644F10B4322F04D67658D8
   ```
 
-The script builds its own `pkg-config`, `nasm`, `yasm`, autotools and `cmake` into the build
-directory, so nothing else has to be installed.
+The script checks for these before it starts. Homebrew's `ffmpeg` is not needed, and the build
+does not use libraries installed by Homebrew.
 
 ### 2. Build
 
@@ -69,9 +77,8 @@ $ ./sandbox-build
 `sandbox-build` runs the same build in two phases under macOS's `sandbox-exec`:
 
 1. **Fetch** — `build-ffmpeg --fetch-only`: looks up the FFmpeg release, downloads every
-   archive and checks its pinned SHA-256. Nothing from the downloads is run; the only archive
-   unpacked is rav1e's, so that `cargo fetch --locked` can download the crates its
-   `Cargo.lock` pins. Network access is allowed.
+   archive and checks its pinned SHA-256. Nothing from the downloads is run or unpacked.
+   Network access is allowed.
 2. **Build** — `build-ffmpeg --build --offline`: extracts, configures and compiles
    everything. This is the phase that runs third-party configure scripts and build systems,
    and it has no network access at all.
@@ -92,16 +99,6 @@ Options other than `--dir=PATH`, `--fetch-only` and `--build-only` go to `build-
 both phases. Nothing is installed: copy the binaries yourself. The build
 directory defaults to `sandbox-work/` and must not contain the script, so the build cannot
 change what the next fetch runs.
-
-Neither phase installs anything with brew, pip or cargo, so a few tools have to be there
-beforehand:
-
-* **meson and ninja**, for dav1d, libvmaf, rubberband, libbluray, libplacebo and the LV2
-  packages. Without them those are skipped.
-* **cargo and cargo-c** (`cargo-cinstall` on `PATH`), for rav1e. A normal build compiles
-  cargo-c from crates.io itself; here phase 1 only fetches rav1e's crates into
-  `packages/cargo-home/`, and phase 2 builds from them with cargo in offline mode. Without
-  cargo-c, rav1e is skipped.
 
 `--fetch-only` and `--offline` also work on their own, for example to fetch on one machine
 and build in an isolated one. Run both with the same options.
@@ -160,12 +157,7 @@ nothing it downloads.
 `./build-ffmpeg --build` runs the same build in one go, with network access, the way the
 original script does. It asks before installing the binaries into `/usr/local/bin`.
 
-Every build checks whether the original project has published a newer release and says so.
-Ignore that notice: `build-ffmpeg --update` would replace this copy with the original script,
-which has none of the changes above.
-
-Hardware acceleration on macOS comes from [Video Toolbox](#video-toolbox-macos) and, if available,
-[Vulkan/MoltenVK](#vulkan). OpenCL is not available, as Apple has discontinued support for it.
+Hardware acceleration comes from [Video Toolbox](#video-toolbox).
 
 ---
 
@@ -176,16 +168,13 @@ Usage: build-ffmpeg [OPTIONS]
 Options:
   -h, --help                     Display usage information
       --version                  Display version information
-      --update                   Update this script to the latest release and exit
       --list-packages            List the packages in build order, with versions
   -b, --build                    Starts the build process
       --fetch-only               Download and verify every source the build needs, then stop.
                                  Nothing is extracted, configured or compiled. Give it the
                                  same options the build will get.
       --offline                  With --build: never use the network. Every source must
-                                 already be in packages/, from --fetch-only. Nothing is
-                                 installed with brew, pip or cargo: meson, ninja and, for
-                                 rav1e, cargo-c are used only if already installed.
+                                 already be in packages/, from --fetch-only.
                                  sandbox-build runs both phases in a macOS sandbox.
       --disable=NAME[,NAME...]   Do not build these libraries. Repeatable.
                                  --list-packages shows every name that can be disabled.
@@ -198,12 +187,8 @@ Options:
                                  not just 9.x. No release is checksum-verified;
                                  the library versions this script builds were chosen and
                                  tested against 9.x.
-      --tls=BACKEND              TLS backend for https/tls/dtls: gnutls or openssl
-                                 Default: openssl.
   -c, --cleanup                  Remove all working dirs
       --small                    Prioritize small size over speed and usability; don't build manpages
-      --full-static              Build a full static FFmpeg binary (eg. glibc, pthreads etc...) **only Linux**
-                                 Note: Because of the NSS (Name Service Switch), glibc does not recommend static links.
       --skip-install             Don't install the FFmpeg and FFprobe binaries to your system
       --auto-install             Install the FFmpeg and FFprobe binaries to your system
                                  Note: Without --skip-install or --auto-install the script will prompt you to install.
@@ -252,52 +237,27 @@ exist is rejected up front rather than an hour later, when the FFmpeg download h
 `--disable` takes any package name from `--list-packages`, comma-separated or repeated:
 
 ```bash
-./build-ffmpeg --build --disable=rav1e,x265
-./build-ffmpeg --build --disable=lv2 --disable=vulkan
+./build-ffmpeg --build --disable=x265,libvmaf
+./build-ffmpeg --build --disable=bluray --disable=curl
 ```
 
-Five names stand for a group rather than one package, because disabling a single member of
+Two names stand for a group rather than one package, because disabling a single member of
 these is never what anyone means:
 
 | Group | Packages |
 | --- | --- |
-| `lv2` | lv2, waflib, serd, pcre, zix, sord, sratom, lilv |
-| `vulkan` | vulkan_headers, spirv_headers, spirv_tools, glslang, libplacebo |
-| `opencl` | opencl_headers, opencl_icd_loader |
 | `bluray` | libudfread, libbluray |
 | `curl` | nghttp2, nghttp3, ngtcp2, curl |
 
 Disabling a package also disables the ones that cannot build without it, and says so — for
-example `--disable=libogg` takes libvorbis and libtheora with it. That table only covers
-dependencies the build blocks state explicitly; it is not a general solver, so it is still
-possible to disable something another package quietly needs.
+example `--disable=libogg` takes libvorbis with it. That table only covers dependencies the
+build blocks state explicitly; it is not a general solver, so it is still possible to disable
+something another package quietly needs.
 
-The build tools and the TLS stack cannot be disabled — they are marked `always built` in
-`--list-packages`. Use `--tls` to choose between GnuTLS and OpenSSL.
+zlib, xz, bzip2 and OpenSSL cannot be disabled — they are marked `always built` in
+`--list-packages`.
 
 Names are validated before anything is built, so a typo costs a second rather than an hour.
-
-## TLS backend
-
-FFmpeg needs one TLS library to open `https://`, `tls://` and `dtls://` URLs, and its
-configure refuses to enable two at once. `--tls` picks which one is built:
-
-| | built | ffmpeg flag | also affected |
-| --- | --- | --- | --- |
-| `--tls=gnutls` | gmp, nettle, gnutls | `--enable-gnutls` | libssh, libsrt and libcurl are skipped |
-| `--tls=openssl` | openssl | `--enable-openssl` | — |
-
-The default is `openssl`.
-
-These packages are built against OpenSSL and are skipped under `--tls=gnutls`, which the script
-says up front rather than an hour into the build:
-
-- **libssh** (`sftp://`) — its build picks between OpenSSL, gcrypt and mbedTLS, with no GnuTLS
-  option.
-- **libsrt** — its GnuTLS backend still uses nettle's legacy `struct aes_ctx`, removed in
-  nettle 4.0.
-- **libcurl** and the nghttp2, nghttp3 and ngtcp2 libraries under it, see below. ngtcp2 and
-  curl also support GnuTLS, but this script only builds them against OpenSSL.
 
 ## HTTP/2 and HTTP/3 (libcurl)
 
@@ -319,10 +279,8 @@ tries it when told to: `-http_version 3` tries HTTP/3 and falls back to HTTP/2 o
 `-http_version 3only` fails instead of falling back. `ffmpeg -h protocol=libcurl` lists the
 other options.
 
-Certificates are verified by default (`-tls_verify 1`). On macOS libcurl uses the system trust
-store, the one Keychain Access shows. On Linux it uses the CA bundle and certificate directory
-that curl's configure found on the build machine, `/etc/ssl/certs/ca-certificates.crt` and
-`/etc/ssl/certs` on Debian and Ubuntu. `-ca_file` adds a CA bundle of your own.
+Certificates are verified by default (`-tls_verify 1`), against the system trust store, the
+one Keychain Access shows. `-ca_file` adds a CA bundle of your own.
 
 Only HTTP and HTTPS are built into this libcurl, since they are the only schemes FFmpeg's
 libcurl protocol accepts. `--disable=curl` leaves libcurl and its three libraries out.
@@ -341,10 +299,8 @@ Every build includes [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and 
 `af_whisper` filter, which turns speech into text (subtitles, `-f srt`, or JSON metadata) inside
 a filter graph.
 
-**Exactly one compute backend is compiled into the binary**, so it is one every machine of the
-platform has: Metal on Apple Silicon, and the CPU backend everywhere else (on Intel Macs it
-still uses Accelerate). whisper.cpp's ggml can also load backends at runtime, but only when it
-is built as a shared library, and everything this script produces is statically linked.
+whisper.cpp is built with its Metal backend, so it runs on the GPU, with the CPU backend
+(using Accelerate) as the fallback.
 
 ### Models are not included
 
@@ -371,37 +327,10 @@ list.
 
 # Hardware acceleration
 
-### Vulkan
+### Video Toolbox
 
-[Cross-platform graphics and compute API](https://www.vulkan.org/). These encoders/decoders will only be available if
-Vulkan drivers are detected on the system. Follow the [Wiki](https://trac.ffmpeg.org/wiki/HWAccelIntro#Vulkan) to enable Vulkan decoding.
-macOS is supported when MoltenVK is available, but functionality may be limited.
-These encoders/decoders will be available using fixed-function blocks in the GPU:
-
-* Decoders
-    * H264
-    * H265
-    * AV1
-    * VP9
-* Encoders
-    * H264 `h264_vulkan`
-    * H265 `hevc_vulkan`
-    * AV1 `av1_vulkan`
-
-Additionally, FFmpeg implements [video filters](https://ffmpeg.org/ffmpeg-filters.html#Vulkan-Video-Filters)
-using shaders on the GPU, as well as these encoders/decoders:
-
-* Decoders
-    * FFV1
-    * ProRes RAW
-* Encoders
-    * FFV1 `ffv1_vulkan`
-
-
-### Video Toolbox (macOS)
-
-[Apple API](https://developer.apple.com/documentation/videotoolbox) to access hardware-accelerated encoders/decoders
-on macOS. Always available on macOS, nothing to install:
+[Apple API](https://developer.apple.com/documentation/videotoolbox) to access hardware-accelerated encoders/decoders.
+Always available, nothing to install:
 
 * Encoders and decoders
     * H264 `h264_videotoolbox`
@@ -414,45 +343,34 @@ on macOS. Always available on macOS, nothing to install:
 
 * `x264`: H.264 Video Codec (MPEG-4 AVC)
 * `x265`: H.265 Video Codec (HEVC)
-* `libvvenc`: H.266/VVC encoder (Fraunhofer VVenC). FFmpeg's own VVC decoder is built in, so this adds the encoding half. Encoder name: `libvvenc`.
-* `libsvtav1`: SVT-AV1 Encoder and Decoder
-* `aom`: AV1 Video Codec (Experimental and very slow!)
-* `librav1e`: rust based AV1 encoder (only available if [`cargo` is installed](https://doc.rust-lang.org/cargo/getting-started/installation.html))
-* `libdav1d`: Fastest AV1 decoder developed by the VideoLAN and FFmpeg communities and sponsored by the AOMedia (only available if `meson` and `ninja` are available)
+* `libsvtav1`: SVT-AV1 encoder
+* `libdav1d`: AV1 decoder from the VideoLAN and FFmpeg communities
+* `VP8/VP9/webm`: VP8 / VP9 Video Codec for the WebM video file format
 * `fdk_aac`: Fraunhofer FDK AAC Codec, and with FFmpeg 9.1 or newer also its xHE-AAC encoder
   (`libfdk_xhe_aac`)
-* `xvidcore`: MPEG-4 video coding standard
-* `VP8/VP9/webm`: VP8 / VP9 Video Codec for the WebM video file format
-* `mp3`: MPEG-1 or MPEG-2 Audio Layer III
-* `ogg`: Free, open container format
-* `vorbis`: Lossy audio compression format
-* `theora`: Free lossy video compression format
+* `mp3`: MPEG-1 or MPEG-2 Audio Layer III (LAME)
 * `opus`: Lossy audio coding format
-* `opencore-amr`: AMR-NB and AMR-WB speech codecs
-* `srt`: Secure Reliable Transport
+* `ogg` and `vorbis`: Free, open container format and lossy audio compression format
 * `webp`: Image format both lossless and lossy
 * `libjxl`: JPEG XL image format
 * `lcms2`: ICC profile support in the image decoders and the `iccdetect` and `iccgen` filters
+* `libvmaf`: The `libvmaf` filter, which scores video quality against a reference
 * `libmysofa`: SOFA HRTF reader for the `sofalizer` filter (binaural rendering)
+* `rubberband`: Time stretching and pitch shifting for the `rubberband` filter
+* `chromaprint`: Audio fingerprinting for the `chromaprint` muxer
 * `libsoxr`: SoX Resampler Library
 * `libzimg`: Scaling and colorspace conversion for the `zscale` filter
 * `vid.stab`: Video stabilization for the `vidstabdetect` and `vidstabtransform` filters
-* `zvbi`: Teletext decoding
-* `libzmq`: The `zmq` and `azmq` filters, for changing filter options of a running ffmpeg via ZeroMQ
-* `lv2`: LV2 audio plugin hosting. If python 3 is available, the script builds a ffmpeg binary with
-  [Lv2 filter](https://github.com/lv2/lv2/wiki) plugin support.
-* `vapoursynth`: Reading of VapourSynth script files. Only the headers are built; the VapourSynth
-  library itself is loaded at runtime and has to be installed separately.
+* `libbluray`: The `bluray:` protocol, for reading Blu-ray playlists
 * `openssl`: TLS for the `https` and `tls` protocols
 * `libcurl`: The `libcurl` protocol (FFmpeg 9.1 or newer), HTTP and HTTPS with HTTP/2 and HTTP/3, see [HTTP/2 and HTTP/3](#http2-and-http3-libcurl)
 * `libass`: Subtitle renderer for the `subtitles` and `ass` filters, so SRT and ASS subtitles can be burned into video.
   Built together with `fribidi` (bidirectional text), `harfbuzz` (text shaping), `libunibreak` (Unicode line
   breaking for CJK and Thai) and `fontconfig` (font lookup by name). The latter three also make `drawtext`
   accept `font=Helvetica` instead of only an explicit `fontfile=` path.
-* `whisper`: whisper.cpp speech recognition for the `whisper` audio filter, with the
-  [backend chosen per platform](#speech-recognition-whispercpp). No speech model is shipped.
+* `whisper`: whisper.cpp speech recognition for the `whisper` audio filter, with
+  [Metal](#speech-recognition-whispercpp). No speech model is shipped.
 * `libxml2`: XML parser required for the DASH and IMF demuxers
-* `avisynth`: Reading of [AviSynth+](http://avs-plus.net/) script files.
-  Only the headers are built; the AviSynth+ library itself is loaded at runtime and has to be installed separately.
+* `zlib`, `xz` and `bzip2`: compression libraries that several formats and protocols use
 
 ---

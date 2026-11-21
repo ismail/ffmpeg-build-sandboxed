@@ -9,15 +9,11 @@
 # it. Upstream carries it as a git submodule (contrib/libudfread in .gitmodules) and the
 # release tarball ships neither the submodule nor a meson wrap or subprojects/ directory -
 # the comment above that dependency() line still promises a subproject that is not there. So
-# it has to be its own pinned package, the same conclusion build_libplacebo reached about
-# its vendored dependencies.
+# it has to be its own pinned package.
 #
 # 1.2.0 dropped autotools and is meson-only, which is why this looks nothing like the
 # autotools packages around it.
 build_libudfread() {
-    if ! command_exists "python3"; then return; fi
-    if ! command_exists "meson"; then return; fi
-
     if build "libudfread" "${VER_LIBUDFREAD[0]}"; then
         download "https://download.videolan.org/pub/videolan/libudfread/libudfread-$CURRENT_PACKAGE_VERSION.tar.xz"
         # embed_udfread is left at false on purpose. Setting it would build a static library
@@ -44,14 +40,6 @@ build_libudfread() {
 # Not licence-gated: ffmpeg 9.0 lists libbluray in the plain EXTERNAL_LIBRARY_LIST, and
 # libbluray itself is LGPL-2.1.
 build_libbluray() {
-    if ! command_exists "python3"; then return; fi
-    if ! command_exists "meson"; then return; fi
-    # libudfread is mandatory, so skip rather than fail if its build was skipped above.
-    if ! library_exists "libudfread"; then
-        echo "Skipping libbluray: libudfread is not available, and libbluray cannot build without it."
-        return
-    fi
-
     if build "libbluray" "${VER_LIBBLURAY[0]}"; then
         download "https://download.videolan.org/pub/videolan/libbluray/$CURRENT_PACKAGE_VERSION/libbluray-$CURRENT_PACKAGE_VERSION.tar.xz"
         # bdj_jar defaults to "auto" and would pull in a JDK to compile the BD-J Java stack,

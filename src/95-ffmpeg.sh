@@ -4,17 +4,10 @@
 ##
 
 # --extra-version is appended to whatever version string ffmpeg derives for
-# itself, and it used to be passed unconditionally. e24c341 ("version display
-# fix") restricted it to macOS because on Linux the result was a doubled/wrong
-# version in `ffmpeg -version`; on macOS it is what makes the version show up at
-# all. Linux builds therefore intentionally carry no extra version tag. See also
-# the .git -> .git.bak dance below, which keeps ffmpeg from describing *this*
+# itself; on macOS it is what makes the version show up at all. See also the
+# .git -> .git.bak dance below, which keeps ffmpeg from describing *this*
 # repository instead of its own tree.
-
-EXTRA_VERSION=""
-if [[ "$OSTYPE" == "darwin"* ]]; then
-    EXTRA_VERSION="${FFMPEG_VERSION}"
-fi
+EXTRA_VERSION="${FFMPEG_VERSION}"
 
 if ! $FETCH_ONLY && [ -d "$CWD/.git" ]; then
     echo -e "\nTemporarily moving .git dir to .git.bak to workaround ffmpeg build bug" #causing ffmpeg version number to be wrong
@@ -102,20 +95,10 @@ fi
 
 download "$(ffmpeg_tarball_url "$FFMPEG_VERSION")" "$FFMPEG_ARCHIVE"
 
-# Keyed on X11 actually being absent, not on the architecture: an Intel Mac with
-# XQuartz keeps x11grab/xcbgrab/xv. vaapi needs no disable - build_vaapi() in
-# 80-hwaccel.sh returns early off linux-gnu.
-if $MACOS_INTEL && ! { [ -d "/opt/X11/include" ] || library_exists "xcb"; }; then
-    echo "No X11 (XQuartz) installation found; disabling libxcb/xlib support in ffmpeg."
-    CONFIGURE_OPTIONS+=(--disable-libxcb --disable-libxcb-shm --disable-libxcb-shape --disable-libxcb-xfixes)
-    CONFIGURE_OPTIONS+=(--disable-xlib)
-fi
-
-# FFmpeg 9.1's configure autodetects libcurl, and PKG_CONFIG_PATH includes the system .pc
-# directories (40-cli.sh), so without build_curl it would try a system libcurl: linked in
-# if its static link test passes, dropped without a message if not. build_curl adds
-# --enable-libcurl; every other build says --disable-libcurl. FFmpeg before 9.1 has neither
-# option and stops on an unknown one.
+# FFmpeg 9.1's configure autodetects libcurl. build_curl adds --enable-libcurl, which makes
+# a failed check an error; a build without it (--disable=curl) says --disable-libcurl, so
+# configure does not go looking. FFmpeg before 9.1 has neither option and stops on an
+# unknown one.
 if ffmpeg_at_least "9.1"; then
     case " ${CONFIGURE_OPTIONS[*]} " in
     *" --enable-libcurl "*) ;;
@@ -136,7 +119,6 @@ execute ./configure "${CONFIGURE_OPTIONS[@]}" \
     --enable-static \
     --enable-version3 \
     --extra-cflags="${CFLAGS}" \
-    --extra-ldexeflags="${LDEXEFLAGS}" \
     --extra-ldflags="${LDFLAGS}" \
     --extra-libs="${EXTRALIBS}" \
     --pkgconfigdir="$WORKSPACE/lib/pkgconfig" \
@@ -151,16 +133,7 @@ if [ -d "$CWD/.git.bak" ]; then
     mv "$CWD/.git.bak" "$CWD/.git"
 fi
 
-INSTALL_FOLDER="/usr" # not recommended, overwrites system ffmpeg package
-if [[ "$OSTYPE" == "darwin"* ]]; then
-    INSTALL_FOLDER="/usr/local"
-else
-    if [ -d "$HOME/.local" ]; then # systemd-standard user path
-        INSTALL_FOLDER="$HOME/.local"
-    elif [ -d "/usr/local" ]; then
-        INSTALL_FOLDER="/usr/local"
-    fi
-fi
+INSTALL_FOLDER="/usr/local"
 
 verify_binary_type
 
@@ -215,9 +188,6 @@ if [ "$INSTALL_NOW" = 1 ]; then
             if ! $SUDO cp "$WORKSPACE/share/man/man1"/ff* "$INSTALL_FOLDER/share/man/man1"; then
                 echo "Error: Failed to install the manpages to $INSTALL_FOLDER/share/man/man1" >&2
                 exit 1
-            fi
-            if command_exists "mandb"; then
-                $SUDO mandb -q
             fi
         else
             echo "No manpages were built, skipping their install."
