@@ -3,27 +3,6 @@
 ## other library
 ##
 
-build_libsdl() {
-    # Keep this on SDL 2.x. ffplay is the only thing that links SDL, and ffmpeg 9.0 accepts
-    # SDL2 only: ffplay_deps lists sdl2, and configure tests for "sdl2 >= 2.0.1 sdl2 < 3.0.0",
-    # so an SDL3 build is ignored and no sdl2.pc is produced. ffplay is then silently skipped,
-    # because configure just drops it from the program list instead of failing. The build still
-    # reports success, but the docker images fail later when they copy the missing binary, and
-    # a build host that happens to have its own SDL2 installed hides the problem entirely.
-    if build "libsdl" "${VER_LIBSDL[0]}" "$MACOS_INTEL_BUILD_VARIANT"; then
-        download "https://github.com/libsdl-org/SDL/releases/download/release-$CURRENT_PACKAGE_VERSION/SDL2-$CURRENT_PACKAGE_VERSION.tar.gz"
-        SDL_CONFIGURE_OPTIONS=(--prefix="${WORKSPACE}" --disable-shared --enable-static)
-        if $MACOS_INTEL; then
-            SDL_CONFIGURE_OPTIONS+=(--disable-video-x11)
-        fi
-        execute ./configure "${SDL_CONFIGURE_OPTIONS[@]}"
-        execute make -j "$MJOBS"
-        execute make install
-
-        build_done "libsdl" "$CURRENT_PACKAGE_VERSION" "$MACOS_INTEL_BUILD_VARIANT"
-    fi
-}
-
 # Snappy is what the HAP encoder is built on: configure.3221 has hap_encoder_deps="libsnappy",
 # so without this there is no hap/hap_alpha/hap_q encoder at all (decoding is unaffected).
 # Not licence-gated: ffmpeg 9.0 lists libsnappy in the plain EXTERNAL_LIBRARY_LIST, not in

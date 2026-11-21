@@ -81,7 +81,6 @@ PACKAGE_BUILD_ORDER=(
     openjpeg
 
     ## other library
-    libsdl
     freetype2
     libsnappy
     libssh

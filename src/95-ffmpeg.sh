@@ -123,9 +123,13 @@ if ffmpeg_at_least "9.1"; then
     esac
 fi
 
+# No ffplay, which is the only part of FFmpeg that uses SDL, so SDL is not built.
+# --disable-sdl2 keeps configure from finding an SDL2 installed by Homebrew and linking it.
 # shellcheck disable=SC2086
 
 execute ./configure "${CONFIGURE_OPTIONS[@]}" \
+    --disable-ffplay \
+    --disable-sdl2 \
     --disable-debug \
     --disable-shared \
     --enable-pthreads \
@@ -164,11 +168,6 @@ echo ""
 echo "Building done. The following binaries can be found here:"
 echo "- ffmpeg: $WORKSPACE/bin/ffmpeg"
 echo "- ffprobe: $WORKSPACE/bin/ffprobe"
-if [ -f "$WORKSPACE/bin/ffplay" ]; then
-    echo "- ffplay: $WORKSPACE/bin/ffplay"
-else
-    echo "- ffplay: not built (SDL2 was not available at configure time)"
-fi
 echo ""
 
 INSTALL_NOW=0
@@ -208,14 +207,6 @@ if [ "$INSTALL_NOW" = 1 ]; then
     if ! $SUDO cp "$WORKSPACE/bin/ffprobe" "$INSTALL_FOLDER/bin/ffprobe"; then
         echo "Error: Failed to install ffprobe to $INSTALL_FOLDER/bin/ffprobe" >&2
         exit 1
-    fi
-    if [ -f "$WORKSPACE/bin/ffplay" ]; then
-        if ! $SUDO cp "$WORKSPACE/bin/ffplay" "$INSTALL_FOLDER/bin/ffplay"; then
-            echo "Error: Failed to install ffplay to $INSTALL_FOLDER/bin/ffplay" >&2
-            exit 1
-        fi
-    else
-        echo "ffplay was not built (SDL2 missing at configure time), skipping its install."
     fi
     # shellcheck disable=SC2086 # MANPAGES is an integer literal set in 20-globals.sh/40-cli.sh
     if [ $MANPAGES = 1 ]; then

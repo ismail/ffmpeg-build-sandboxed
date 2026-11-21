@@ -32,8 +32,8 @@ usage() {
     echo "      --small                    Prioritize small size over speed and usability; don't build manpages"
     echo "      --full-static              Build a full static FFmpeg binary (eg. glibc, pthreads etc...) **only Linux**"
     echo "                                 Note: Because of the NSS (Name Service Switch), glibc does not recommend static links."
-    echo "      --skip-install             Don't install FFmpeg, FFprobe, and FFplay binaries to your system"
-    echo "      --auto-install             Install FFmpeg, FFprobe, and FFplay binaries to your system"
+    echo "      --skip-install             Don't install the FFmpeg and FFprobe binaries to your system"
+    echo "      --auto-install             Install the FFmpeg and FFprobe binaries to your system"
     echo "                                 Note: Without --skip-install or --auto-install the script will prompt you to install."
     echo ""
 }

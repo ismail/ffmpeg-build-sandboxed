@@ -23,6 +23,8 @@ original are not.
 * libjxl's highway and brotli fetched in phase 1 instead of by its `deps.sh` during the build.
 * libcurl with HTTP/2 and HTTP/3, for FFmpeg 9.1's `libcurl` protocol.
 * Parallel `make` for the packages that ran it single-threaded.
+* No ffplay, and so no SDL: ffplay is the only part of FFmpeg that uses SDL, and FFmpeg does
+  not support SDL3 yet. `ffmpeg` and `ffprobe` are unaffected.
 * OpenSSL looks for CA certificates in `/etc/ssl`, where macOS keeps them. FFmpeg 9.1 verifies
   certificates by default, and with the original's workspace path every `https://` URL failed.
 * The `CFLAGS` that pkg-config 0.29.2 needs on macOS are no longer exported to every later
@@ -110,7 +112,7 @@ Nothing is installed by the sandboxed build, since that would write outside the 
 Copy the binaries yourself, for example:
 
 ```bash
-$ sudo cp sandbox-work/workspace/bin/{ffmpeg,ffprobe,ffplay} /usr/local/bin/
+$ sudo cp sandbox-work/workspace/bin/{ffmpeg,ffprobe} /usr/local/bin/
 ```
 
 ### Rebuilding
@@ -174,8 +176,8 @@ Options:
       --small                    Prioritize small size over speed and usability; don't build manpages
       --full-static              Build a full static FFmpeg binary (eg. glibc, pthreads etc...) **only Linux**
                                  Note: Because of the NSS (Name Service Switch), glibc does not recommend static links.
-      --skip-install             Don't install FFmpeg, FFprobe, and FFplay binaries to your system
-      --auto-install             Install FFmpeg, FFprobe, and FFplay binaries to your system
+      --skip-install             Don't install the FFmpeg and FFprobe binaries to your system
+      --auto-install             Install the FFmpeg and FFprobe binaries to your system
                                  Note: Without --skip-install or --auto-install the script will prompt you to install.
 ```
 
