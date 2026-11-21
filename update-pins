@@ -1,0 +1,262 @@
+#!/bin/bash
+#
+# update-pins: brings the library versions pinned in src/10-versions.sh up to date.
+#
+#  1. Every pin this package shares with markus-perl/ffmpeg-build-script is taken from that
+#     project's newest release, whose versions its CI has built together.
+#  2. The pins only this package has are looked up here: nghttp2, nghttp3, ngtcp2 and curl
+#     from their GitHub releases, each archive downloaded once to compute its SHA-256, and
+#     libjxl's highway and brotli commits from the deps.sh of the libjxl version pinned.
+#  3. When the upstream release also changed the build steps of a package whose pin changes,
+#     the change is shown, because the new version may depend on it. update-pins changes no
+#     build steps: bring those over by hand.
+#
+# Writes only src/10-versions.sh and UPSTREAM, which records the upstream release the pins
+# were last synced with. Runs nothing it downloads. FFmpeg is not pinned: every build uses
+# the newest release of its major version (FFMPEG_MAJOR_VERSION in src/00-header.sh).
+#
+# Usage: ./update-pins [--check]
+#   --check   show what would change, and change nothing
+
+UPSTREAM_REPO="https://github.com/markus-perl/ffmpeg-build-script"
+# Pins upstream has that this package dropped on purpose.
+UPSTREAM_IGNORED="VER_OPENH264 VER_LIBSDL"
+# Pins only this package has, looked up on GitHub: variable, repository, tag prefix, URL.
+# In the URL, @V@ is the version and @V_@ the version with underscores (curl's tags).
+OWN_PINS="
+VER_NGHTTP2 nghttp2/nghttp2 v https://github.com/nghttp2/nghttp2/releases/download/v@V@/nghttp2-@V@.tar.xz
+VER_NGHTTP3 ngtcp2/nghttp3 v https://github.com/ngtcp2/nghttp3/releases/download/v@V@/nghttp3-@V@.tar.xz
+VER_NGTCP2 ngtcp2/ngtcp2 v https://github.com/ngtcp2/ngtcp2/releases/download/v@V@/ngtcp2-@V@.tar.xz
+VER_CURL curl/curl curl- https://github.com/curl/curl/releases/download/curl-@V_@/curl-@V@.tar.xz
+"
+
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+VERSIONS="$SCRIPT_DIR/src/10-versions.sh"
+BASE_FILE="$SCRIPT_DIR/UPSTREAM"
+
+CHECK_ONLY=false
+case $1 in
+"") ;;
+--check) CHECK_ONLY=true ;;
+-h | --help)
+    sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+*)
+    echo "update-pins: unknown argument $1" >&2
+    exit 1
+    ;;
+esac
+
+die() {
+    echo "update-pins: $*" >&2
+    exit 1
+}
+
+sha256_of() {
+    if command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | cut -d' ' -f1
+    else
+        sha256sum "$1" | cut -d' ' -f1
+    fi
+}
+
+# The version in a pin line: VER_X=("1.2.3" "...") -> 1.2.3, X265_COMMIT=abc -> abc
+pin_version() {
+    sed -n 's/^[A-Z0-9_]*=("\([^"]*\)".*/\1/p; s/^[A-Z0-9_]*=\([^(].*\)$/\1/p'
+}
+
+# The newest of the versions on stdin, one per line, compared numerically by component.
+newest_version() {
+    sort -t. -k1,1n -k2,2n -k3,3n -k4,4n | tail -n 1
+}
+
+# upstream_function TAG FUNCTION: the text of FUNCTION in upstream's src/packages at TAG.
+upstream_function() {
+    local file
+    for file in $(git -C "$WORK/upstream" ls-tree --name-only "$1" src/packages/); do
+        git -C "$WORK/upstream" show "$1:$file"
+    done | awk -v start="$2() {" '$0 == start {p = 1} p {print} p && /^}/ {exit}'
+}
+
+# The build function upstream uses for pin variable $1: VER_LIBVPX -> build_libvpx, and for
+# a pin that belongs to another package's build, VER_LIBPLACEBO_JINJA -> build_libplacebo.
+upstream_build_function() {
+    local name
+    name=$(printf '%s' "${1#VER_}" | tr 'A-Z' 'a-z')
+    while [ -n "$name" ]; do
+        if [ -n "$(upstream_function "$LATEST" "build_$name")" ]; then
+            echo "build_$name"
+            return 0
+        fi
+        case $name in *_*) name=${name%_*} ;; *) name="" ;; esac
+    done
+    return 1
+}
+
+[ -f "$VERSIONS" ] || die "$VERSIONS is missing. Run update-pins from the package directory."
+for tool in git curl awk sed; do
+    command -v "$tool" >/dev/null 2>&1 || die "$tool is missing."
+done
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/update-pins.XXXXXX") || die "cannot create a temporary directory"
+trap 'rm -rf "$WORK"' EXIT
+# The new contents of changed lines, one file per variable.
+mkdir -p "$WORK/new" "$WORK/old"
+CHANGES=""
+record() { # VARIABLE NEW-LINE
+    grep "^$1=" "$VERSIONS" >"$WORK/old/$1"
+    printf '%s\n' "$2" >"$WORK/new/$1"
+    CHANGES="$CHANGES $1"
+}
+
+##
+## 1. Pins shared with upstream
+##
+
+BASE=$(cat "$BASE_FILE" 2>/dev/null)
+[ -n "$BASE" ] || die "$BASE_FILE is missing: it names the upstream release the pins match."
+# Upstream tags each release vX.Y.Z.
+LATEST=$(git ls-remote --tags --refs "$UPSTREAM_REPO" 'v*' |
+    sed -n 's|.*refs/tags/v||p' | grep -E '^[0-9]+(\.[0-9]+)*$' | newest_version)
+[ -n "$LATEST" ] || die "cannot list the releases of $UPSTREAM_REPO"
+LATEST="v$LATEST"
+
+git init -q "$WORK/upstream" || die "git init failed"
+REFS="refs/tags/$LATEST:refs/tags/$LATEST"
+[ "$BASE" = "$LATEST" ] || REFS="$REFS refs/tags/$BASE:refs/tags/$BASE"
+# shellcheck disable=SC2086 # two refspecs
+git -C "$WORK/upstream" fetch -q --depth 1 "$UPSTREAM_REPO" $REFS ||
+    die "cannot fetch $LATEST and $BASE from $UPSTREAM_REPO"
+git -C "$WORK/upstream" show "$LATEST:src/10-versions.sh" >"$WORK/upstream-versions" ||
+    die "upstream $LATEST has no src/10-versions.sh"
+
+echo "Upstream: this package matches $BASE, the latest release is $LATEST."
+
+RECIPES="$WORK/recipe-changes.diff"
+: >"$RECIPES"
+for name in $(grep -oE '^(VER_[A-Z0-9_]+|X265_COMMIT)=' "$VERSIONS" | tr -d =); do
+    upstream_line=$(grep "^$name=" "$WORK/upstream-versions")
+    [ -n "$upstream_line" ] || continue
+    [ "$upstream_line" = "$(grep "^$name=" "$VERSIONS")" ] && continue
+    record "$name" "$upstream_line"
+    # Did the same release change how upstream builds this package?
+    [ "$BASE" = "$LATEST" ] && continue
+    [ "$name" = X265_COMMIT ] && continue
+    function=$(upstream_build_function "$name") || continue
+    if ! diff -u -L "$function in $BASE" -L "$function in $LATEST" \
+        <(upstream_function "$BASE" "$function") <(upstream_function "$LATEST" "$function") \
+        >>"$RECIPES"; then
+        RECIPE_CHANGED="$RECIPE_CHANGED $function"
+    fi
+done
+
+# FFmpeg itself follows the major version set in src/00-header.sh, which update-pins leaves
+# alone: a new major version usually needs changes to the build steps as well.
+ours_major=$(sed -n 's/^FFMPEG_MAJOR_VERSION=//p' "$SCRIPT_DIR/src/00-header.sh")
+upstream_major=$(git -C "$WORK/upstream" show "$LATEST:src/00-header.sh" | sed -n 's/^FFMPEG_MAJOR_VERSION=//p')
+
+UPSTREAM_ONLY=""
+for name in $(grep -oE '^VER_[A-Z0-9_]+=' "$WORK/upstream-versions" | tr -d =); do
+    grep -q "^$name=" "$VERSIONS" && continue
+    case " $UPSTREAM_IGNORED " in *" $name "*) continue ;; esac
+    UPSTREAM_ONLY="$UPSTREAM_ONLY $name"
+done
+
+##
+## 2. Pins only this package has
+##
+
+echo "$OWN_PINS" | while read -r name repo prefix url; do
+    [ -n "$name" ] || continue
+    current=$(grep "^$name=" "$VERSIONS" | pin_version)
+    latest=$(git ls-remote --tags --refs "https://github.com/$repo" 2>/dev/null |
+        sed -n "s|.*refs/tags/$prefix||p" | grep -E '^[0-9]+([._][0-9]+)*$' | tr _ . | newest_version)
+    if [ -z "$latest" ]; then
+        echo "$name: cannot list the releases of $repo, left at $current." >&2
+        continue
+    fi
+    [ "$latest" = "$current" ] && continue
+    [ "$(printf '%s\n%s\n' "$current" "$latest" | newest_version)" = "$latest" ] || continue
+    underscored=$(printf '%s' "$latest" | tr . _)
+    archive_url=$(printf '%s' "$url" | sed "s|@V_@|$underscored|g; s|@V@|$latest|g")
+    if ! curl -fsSL --proto =https --proto-redir =https -o "$WORK/archive" "$archive_url"; then
+        echo "$name: $latest is tagged but $archive_url cannot be downloaded yet, left at $current." >&2
+        continue
+    fi
+    printf '%s\n' "$name" "$name=(\"$latest\" \"$(sha256_of "$WORK/archive")\")" >>"$WORK/own"
+done
+if [ -s "$WORK/own" ]; then
+    while read -r name && read -r line; do
+        record "$name" "$line"
+    done <"$WORK/own"
+fi
+
+##
+## 3. libjxl's highway and brotli, at the commits its deps.sh pins
+##
+
+if [ -f "$WORK/new/VER_LIBJXL" ]; then
+    jxl_version=$(pin_version <"$WORK/new/VER_LIBJXL")
+    git init -q "$WORK/libjxl" &&
+        git -C "$WORK/libjxl" fetch -q --depth 1 https://github.com/libjxl/libjxl "refs/tags/v$jxl_version" ||
+        die "cannot fetch libjxl v$jxl_version for its deps.sh"
+    git -C "$WORK/libjxl" show FETCH_HEAD:deps.sh >"$WORK/deps.sh" || die "libjxl v$jxl_version has no deps.sh"
+    for dependency in HIGHWAY BROTLI; do
+        commit=$(sed -n "s/^THIRD_PARTY_$dependency=\"\([0-9a-f]*\)\".*/\1/p" "$WORK/deps.sh")
+        [ -n "$commit" ] || die "libjxl v$jxl_version's deps.sh pins no THIRD_PARTY_$dependency"
+        line="VER_LIBJXL_$dependency=(\"$commit\" \"\")"
+        [ "$line" = "$(grep "^VER_LIBJXL_$dependency=" "$VERSIONS")" ] || record "VER_LIBJXL_$dependency" "$line"
+    done
+fi
+
+##
+## Report, and write
+##
+
+if [ -z "$CHANGES" ]; then
+    echo "Every pin is current."
+else
+    echo ""
+    echo "Changes:"
+    for name in $CHANGES; do
+        printf '  %-22s %s -> %s\n' "${name#VER_}" "$(pin_version <"$WORK/old/$name")" "$(pin_version <"$WORK/new/$name")"
+    done
+fi
+if [ -n "$UPSTREAM_ONLY" ]; then
+    echo ""
+    echo "Upstream builds these and this package does not (adding one needs its build steps too):"
+    echo "  $UPSTREAM_ONLY"
+fi
+if [ -n "$upstream_major" ] && [ "$upstream_major" != "$ours_major" ]; then
+    echo ""
+    echo "Upstream $LATEST builds FFmpeg $upstream_major.x; this package builds $ours_major.x. Moving to"
+    echo "$upstream_major.x means changing FFMPEG_MAJOR_VERSION in src/00-header.sh, and usually the"
+    echo "build steps that upstream changed for it."
+fi
+if [ -n "$RECIPE_CHANGED" ]; then
+    echo ""
+    echo "Upstream $LATEST also changed how it builds:$RECIPE_CHANGED"
+    echo "The new versions may need these changes. update-pins does not apply them:"
+    echo ""
+    cat "$RECIPES"
+fi
+
+if $CHECK_ONLY; then
+    exit 0
+fi
+if [ -n "$CHANGES" ]; then
+    for name in $CHANGES; do
+        awk -v name="$name" -v line="$(cat "$WORK/new/$name")" \
+            'index($0, name "=") == 1 {print line; next} {print}' "$VERSIONS" >"$WORK/versions"
+        cat "$WORK/versions" >"$VERSIONS"
+    done
+fi
+echo "$LATEST" >"$BASE_FILE"
+if [ -n "$CHANGES" ]; then
+    echo ""
+    echo "Updated src/10-versions.sh. Run ./sandbox-build: the packages whose version changed are"
+    echo "rebuilt, the rest are kept. After a new major version of a library others link against"
+    echo "(OpenSSL, zlib, freetype), rebuild everything instead:"
+    echo "  rm -rf sandbox-work/workspace sandbox-work/packages/*.done"
+fi

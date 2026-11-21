@@ -7,8 +7,8 @@ macOS's sandbox: downloads in one phase, the build in a second phase without net
 no writes outside the build directory in either. The **non-free and GPL codecs** are always
 included (see https://ffmpeg.org/legal.html).
 
-Only what that build uses is here: the script, its `src/` fragments, `sandbox-build` and the two
-sandbox profiles. The Dockerfiles, CI, web installers and contributor documentation of the
+Only what that build uses is here: the script, its `src/` fragments, `sandbox-build`, the two
+sandbox profiles, and `update-pins` to keep the library versions current. The Dockerfiles, CI, web installers and contributor documentation of the
 original are not.
 
 ## Changes from the original
@@ -126,6 +126,34 @@ with a newer copy, start the build from scratch and keep the downloads:
 $ rm -rf sandbox-work/workspace sandbox-work/packages/*.done
 $ ./sandbox-build
 ```
+
+### Keeping it up to date
+
+FFmpeg needs nothing: every fetch looks up the newest FFmpeg 9.x release on ffmpeg.org, and the
+signature check covers it. A new major version (10.x) means changing `FFMPEG_MAJOR_VERSION` in
+`src/00-header.sh`, usually together with build steps, so that is left to you.
+
+The libraries are pinned, version and SHA-256, in `src/10-versions.sh`. `./update-pins` brings
+the pins up to date:
+
+1. Every pin this package shares with the original project is taken from its newest release,
+   whose versions its CI has built together. `UPSTREAM` records which release that was.
+2. nghttp2, nghttp3, ngtcp2 and curl, which the original does not build, are looked up on GitHub,
+   and each new archive is downloaded once to compute its SHA-256.
+3. libjxl's highway and brotli follow the commits that the pinned libjxl's `deps.sh` names.
+
+When the original's release also changed how it builds a package whose version changes,
+`update-pins` prints that change, since the new version may need it, but does not apply it:
+`src/` holds this package's own changes, so build steps are merged by hand.
+
+```bash
+$ ./update-pins --check   # show what would change
+$ ./update-pins           # change src/10-versions.sh
+$ ./sandbox-build         # rebuild the packages whose version changed
+```
+
+`update-pins` needs `git` and `curl`, writes only `src/10-versions.sh` and `UPSTREAM`, and runs
+nothing it downloads.
 
 ### Without the sandbox
 
