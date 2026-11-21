@@ -8,7 +8,8 @@ no writes outside the build directory in either. The **non-free and GPL codecs**
 included (see https://ffmpeg.org/legal.html).
 
 Only what that build uses is here: the script, its `src/` fragments, `sandbox-build`, the two
-sandbox profiles, and `update-pins` to keep the library versions current. The Dockerfiles, CI, web installers and contributor documentation of the
+sandbox profiles, `homebrew-dep-install.sh` for the prerequisites, and `update-pins` to keep the
+library versions current. The Dockerfiles, CI, web installers and contributor documentation of the
 original are not.
 
 ## Changes from the original
@@ -51,20 +52,16 @@ By downloading and using this script, you are fully aware of this.
 
 ### 1. Install the prerequisites
 
-* Xcode's command line tools:
+With [Homebrew](https://brew.sh) installed:
 
-  ```bash
-  $ xcode-select --install
-  ```
+```bash
+$ ./homebrew-dep-install.sh
+```
 
-* The build tools from Homebrew, and FFmpeg's release key:
-
-  ```bash
-  $ brew install gnupg pkgconf cmake meson ninja autoconf automake libtool
-  $ gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys FCF986EA15E6E293A5644F10B4322F04D67658D8
-  ```
-
-The script checks for these before it starts. Homebrew's `ffmpeg` is not needed, and the build
+It installs Xcode's command line tools if they are missing, then
+`brew install gnupg pkgconf cmake meson ninja autoconf automake libtool`, and imports FFmpeg's
+release key `FCF986EA15E6E293A5644F10B4322F04D67658D8` into your gpg keyring. Running it again
+only installs what is missing. build-ffmpeg checks for the tools before it starts. Homebrew's `ffmpeg` is not needed, and the build
 does not use libraries installed by Homebrew.
 
 ### 2. Build

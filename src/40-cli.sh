@@ -207,7 +207,7 @@ if ! $OFFLINE; then
     done
 fi
 if [ -n "$MISSING_TOOLS" ]; then
-    echo "Missing:$MISSING_TOOLS. Install them with"
+    echo "Missing:$MISSING_TOOLS. Install them with ./homebrew-dep-install.sh, or:"
     echo "  xcode-select --install"
     echo "  brew install pkgconf cmake meson ninja autoconf automake libtool"
     exit 1

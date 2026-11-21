@@ -51,8 +51,8 @@ usage() {
     echo ""
     echo "FFmpeg's PGP signature is always checked: gpg and FFmpeg's release key"
     echo "($FFMPEG_SIGNING_KEY) in your keyring are required."
-    echo "Neither phase installs tools. Install the build tools beforehand:"
-    echo "  brew install gnupg pkgconf cmake meson ninja autoconf automake libtool"
+    echo "Neither phase installs tools. Install them and the key beforehand with"
+    echo "./homebrew-dep-install.sh."
 }
 
 die() {
@@ -116,7 +116,7 @@ fi
 
 # Checked up front rather than after the fetch: the signature check cannot run without it.
 if ! command -v gpg >/dev/null 2>&1; then
-    die "gpg is needed to check FFmpeg's signature. Install it, e.g. brew install gnupg."
+    die "gpg is needed to check FFmpeg's signature. Run ./homebrew-dep-install.sh, or brew install gnupg."
 fi
 
 for PROFILE in fetch.sb build.sb; do
@@ -233,7 +233,7 @@ check_ffmpeg_signature() {
         return
     fi
     if printf '%s\n' "$GPG_STATUS" | grep -q '^\[GNUPG:\] NO_PUBKEY'; then
-        die "FFmpeg's PGP signature could not be checked: the FFmpeg release key is not in your keyring. Import it with
+        die "FFmpeg's PGP signature could not be checked: the FFmpeg release key is not in your keyring. Run ./homebrew-dep-install.sh, or import it with
          gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys $FFMPEG_SIGNING_KEY"
     fi
 
