@@ -30,42 +30,11 @@ VER_BZIP2=("1.0.8" "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a
 VER_OPENSSL=("4.1.0" "2a54158eb6861c07cefc92f1a1d68b12d5ecc0883d53c61a092995b221c7d5fe")
 
 ## video library
-VER_DAV1D=("1.5.4" "a1d5b63d2d38ec9bd03acf643caa51fa22edd1e89c5a109c4807717216bbec07")
-VER_SVTAV1=("4.3.0" "95ce8fc2381ba707e65ac8b9b2e165915bfbe9cd4d2f7b0f58d64ce31bd98f6d")
 VER_X264=("0480cb05" "b336cdb04eeca5d15a53db323bc716fd7a1dae7bf19df0a8a41379d2d65e05d0")
 VER_X265=("b81f650" "540de59b5004274f70a4fe229e86c7602d49b5b1a96112fd95a9dcdb5c9f1dc9")
 # The bitbucket archive URL needs the full commit hash, VER_X265 is its short form.
 X265_COMMIT=b81f650e21e8aacbe6a9ad04ce14aefc05b932c0
-VER_ZIMG=("3.0.6" "be89390f13a5c9b2388ce0f44a5e89364a20c1c57ce46d382b1fcc3967057577")
-VER_LIBVMAF=("3.2.1" "5df7386911bc15fd1ca783132528748d219768ae4fc5f8e0b61184f041648092")
 
 ## audio library
 VER_LAME=("4.0" "3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb")
-VER_OPUS=("1.6.1" "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1")
 VER_FDK_AAC=("3.0.0" "70b95857b958fb8f794489307a87845dde4cc1fcea060f3f29f40e4b2fe16c82")
-VER_LIBMYSOFA=("1.3.5" "f29508c335c83d8703f943ffc9ca783ac39aca84e851357f13a55af0f8143137")
-VER_RUBBERBAND=("4.0.0" "24300f48a8014b7c863b573a9647e61b1b19b37875e2cdd92005e64c6424d266")
-VER_CHROMAPRINT=("1.6.2" "7f92ea1141429b43f695a1ba56d5058132f89fae5f137ce705afc57734f6b5fa")
-
-## image library
-VER_LIBPNG=("1.6.59" "86a3e4b501f7f50e392c4e456ea158893e9a595b1c63eb88c7bb9f6cf8772dad")
-VER_LCMS2=("2.20" "18ff5504fa9cc8a2b1f3591180d90ead16c8a2ea78e530523b46eab70e1ca6b9")
-VER_LIBJXL=("0.13.0" "24d18c9af2d1f5a17730b3f8d3f70a5c16e5ac303f5d9d5fe9dc00cf7ca82af2")
-# The two bundled dependencies libjxl's library needs, at the commits its deps.sh pins for
-# the release above (build_libjxl checks that they still agree). Commits rather than
-# tarballs because that is what upstream pins: fetch_git_commit fetches exactly that commit,
-# and git checks everything it receives against the hash, so there is no separate checksum.
-VER_LIBJXL_HIGHWAY=("457c891775a7397bdb0376bb1031e6e027af1c48" "")
-VER_LIBJXL_BROTLI=("db24a98aed38a16de78cc05ca15cdd8dc2a0d92d" "")
-VER_LIBWEBP=("1.6.0" "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564")
-
-## other library
-VER_NGHTTP2=("1.71.0" "c0f55121d88650e4b9227aec28cebaf664d2417ca60fe70be0f8d38829f52116")
-VER_NGHTTP3=("1.19.0" "228e17f5cc3d4de7bfced9912bd09de30e7f45741cc47503cf88d3fa9209e155")
-VER_NGTCP2=("1.26.0" "7804aa0fa1c39942ba322a90805824c37231f7675b08d0c3cc4332858a7b085e")
-VER_CURL=("8.23.0" "8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5")
-VER_LIBXML2=("2.15.4" "98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821")
-
-## speech recognition
-# whisper.cpp, for the af_whisper filter.
-VER_WHISPER=("1.9.5" "ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720")

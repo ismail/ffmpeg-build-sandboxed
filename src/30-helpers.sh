@@ -343,41 +343,6 @@ offline_missing() {
     exit 1
 }
 
-fetch_git_commit() {
-    # fetch_git_commit <repository-url> <commit> <file-in-packages>
-    # For a dependency that upstream pins by commit rather than by release: fetch exactly
-    # that commit with git, which checks every object it receives against the commit hash,
-    # and pack its tree into a tarball in $PACKAGES. The tarball is then cached like every
-    # download, so --offline finds it. Callers fetch before their download() call,
-    # because under --fetch-only that call ends the package.
-    FETCH_GIT_PATH="$PACKAGES/$3"
-    if [ -s "$FETCH_GIT_PATH" ]; then
-        return 0
-    fi
-    if $OFFLINE; then
-        offline_missing "$FETCH_GIT_PATH" "$1 at commit $2"
-    fi
-    if ! command_exists "git"; then
-        echo "git is needed to fetch $1 at commit $2" >&2
-        exit 1
-    fi
-
-    echo "Fetching $1 at commit $2 as $3"
-    FETCH_GIT_DIR="$PACKAGES/git-fetch-$3"
-    rm -rf "$FETCH_GIT_DIR" "$FETCH_GIT_PATH.tmp"
-    # -o must be absolute: with git -C it is taken relative to the repository.
-    if ! { git init -q "$FETCH_GIT_DIR" &&
-        git -C "$FETCH_GIT_DIR" fetch -q --depth 1 "$1" "$2" &&
-        git -C "$FETCH_GIT_DIR" archive --format=tar.gz -o "$FETCH_GIT_PATH.tmp" "$2"; }; then
-        rm -rf "$FETCH_GIT_DIR" "$FETCH_GIT_PATH.tmp"
-        echo "Failed to fetch $1 at commit $2" >&2
-        exit 1
-    fi
-    rm -rf "$FETCH_GIT_DIR"
-    mv "$FETCH_GIT_PATH.tmp" "$FETCH_GIT_PATH"
-    echo "... Done"
-}
-
 fetch_package() {
     # fetch_package <package>
     # What --fetch-only runs in place of build_<package>: the same function, in a subshell,

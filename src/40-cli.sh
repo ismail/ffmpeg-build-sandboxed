@@ -102,8 +102,7 @@ while (($# > 0)); do
             echo "Error: --ffmpeg-version accepts a release number such as 9.1.1 or \"latest\", not \"$FFMPEG_VERSION_REQUEST\"."
             exit 1
         fi
-        # The libcurl protocol and the xHE-AAC encoder are always built, and FFmpeg has
-        # both since 9.1.
+        # The xHE-AAC encoder is always built, and FFmpeg has it since 9.1.
         if ! version_gte "$FFMPEG_VERSION_REQUEST" "9.1"; then
             echo "Error: this script builds FFmpeg 9.1 or newer, not $FFMPEG_VERSION_REQUEST."
             exit 1
@@ -133,7 +132,7 @@ while (($# > 0)); do
         # Validated in 90-build-order.sh, against the package list itself.
         DISABLE_ARG="${1#*=}"
         if [ -z "$DISABLE_ARG" ]; then
-            echo "Error: --disable needs at least one name, e.g. --disable=whisper."
+            echo "Error: --disable needs at least one name, e.g. --disable=fdk_aac."
             exit 1
         fi
         IFS=',' read -r -a DISABLE_ARG_NAMES <<<"$DISABLE_ARG"
@@ -165,20 +164,20 @@ fi
 
 # The tools the build runs, from Xcode's command line tools and Homebrew. Checked here,
 # before the FFmpeg version lookup, so a missing one is reported in a second.
-# git is only needed to fetch libjxl's dependencies, curl only for downloads.
+# curl is only needed for downloads.
 MISSING_TOOLS=""
-for TOOL in make pkg-config cmake meson ninja autoreconf aclocal glibtoolize; do
+for TOOL in make pkg-config cmake; do
     command_exists "$TOOL" || MISSING_TOOLS+=" $TOOL"
 done
 if ! $OFFLINE; then
-    for TOOL in curl git; do
+    for TOOL in curl; do
         command_exists "$TOOL" || MISSING_TOOLS+=" $TOOL"
     done
 fi
 if [ -n "$MISSING_TOOLS" ]; then
     echo "Missing:$MISSING_TOOLS. Install them with ./homebrew-dep-install.sh, or:"
     echo "  xcode-select --install"
-    echo "  brew install pkgconf cmake meson ninja autoconf automake libtool"
+    echo "  brew install pkgconf cmake"
     exit 1
 fi
 
@@ -264,7 +263,7 @@ mkdir -p "$PACKAGES"
 mkdir -p "$WORKSPACE" "$WORKSPACE"/lib/pkgconfig "$WORKSPACE"/include "$WORKSPACE"/bin
 
 # Not under --fetch-only: phase 2 of sandbox-build writes workspace/bin, and phase 1, which
-# has network access, would then run whatever curl, git or shasum it left there.
+# has network access, would then run whatever curl or shasum it left there.
 if ! $FETCH_ONLY; then
     export PATH="${WORKSPACE}/bin:$PATH"
 fi

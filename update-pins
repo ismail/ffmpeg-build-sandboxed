@@ -4,10 +4,7 @@
 #
 #  1. Every pin this package shares with markus-perl/ffmpeg-build-script is taken from that
 #     project's newest release, whose versions its CI has built together.
-#  2. The pins only this package has are looked up here: nghttp2, nghttp3, ngtcp2 and curl
-#     from their GitHub releases, each archive downloaded once to compute its SHA-256, and
-#     libjxl's highway and brotli commits from the deps.sh of the libjxl version pinned.
-#  3. When the upstream release also changed the build steps of a package whose pin changes,
+#  2. When the upstream release also changed the build steps of a package whose pin changes,
 #     the change is shown, because the new version may depend on it. update-pins changes no
 #     build steps: bring those over by hand.
 #
@@ -19,14 +16,6 @@
 #   --check   show what would change, and change nothing
 
 UPSTREAM_REPO="https://github.com/markus-perl/ffmpeg-build-script"
-# Pins only this package has, looked up on GitHub: variable, repository, tag prefix, URL.
-# In the URL, @V@ is the version and @V_@ the version with underscores (curl's tags).
-OWN_PINS="
-VER_NGHTTP2 nghttp2/nghttp2 v https://github.com/nghttp2/nghttp2/releases/download/v@V@/nghttp2-@V@.tar.xz
-VER_NGHTTP3 ngtcp2/nghttp3 v https://github.com/ngtcp2/nghttp3/releases/download/v@V@/nghttp3-@V@.tar.xz
-VER_NGTCP2 ngtcp2/ngtcp2 v https://github.com/ngtcp2/ngtcp2/releases/download/v@V@/ngtcp2-@V@.tar.xz
-VER_CURL curl/curl curl- https://github.com/curl/curl/releases/download/curl-@V_@/curl-@V@.tar.xz
-"
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 VERSIONS="$SCRIPT_DIR/src/10-versions.sh"
@@ -51,14 +40,6 @@ die() {
     exit 1
 }
 
-sha256_of() {
-    if command -v shasum >/dev/null 2>&1; then
-        shasum -a 256 "$1" | cut -d' ' -f1
-    else
-        sha256sum "$1" | cut -d' ' -f1
-    fi
-}
-
 # The version in a pin line: VER_X=("1.2.3" "...") -> 1.2.3, X265_COMMIT=abc -> abc
 pin_version() {
     sed -n 's/^[A-Z0-9_]*=("\([^"]*\)".*/\1/p; s/^[A-Z0-9_]*=\([^(].*\)$/\1/p'
@@ -77,7 +58,7 @@ upstream_function() {
     done | awk -v start="$2() {" '$0 == start {p = 1} p {print} p && /^}/ {exit}'
 }
 
-# The build function upstream uses for pin variable $1: VER_DAV1D -> build_dav1d, and for
+# The build function upstream uses for pin variable $1: VER_X264 -> build_x264, and for
 # a pin that belongs to another package's build, VER_LIBPLACEBO_JINJA -> build_libplacebo.
 upstream_build_function() {
     local name
@@ -93,7 +74,7 @@ upstream_build_function() {
 }
 
 [ -f "$VERSIONS" ] || die "$VERSIONS is missing. Run update-pins from the package directory."
-for tool in git curl awk sed; do
+for tool in git awk sed; do
     command -v "$tool" >/dev/null 2>&1 || die "$tool is missing."
 done
 
@@ -164,53 +145,6 @@ for name in $(grep -oE '^VER_[A-Z0-9_]+=' "$WORK/upstream-versions" | tr -d =); 
     grep -q "^$name=" "$WORK/base-versions" && continue
     UPSTREAM_ONLY="$UPSTREAM_ONLY $name"
 done
-
-##
-## 2. Pins only this package has
-##
-
-echo "$OWN_PINS" | while read -r name repo prefix url; do
-    [ -n "$name" ] || continue
-    current=$(grep "^$name=" "$VERSIONS" | pin_version)
-    latest=$(git ls-remote --tags --refs "https://github.com/$repo" 2>/dev/null |
-        sed -n "s|.*refs/tags/$prefix||p" | grep -E '^[0-9]+([._][0-9]+)*$' | tr _ . | newest_version)
-    if [ -z "$latest" ]; then
-        echo "$name: cannot list the releases of $repo, left at $current." >&2
-        continue
-    fi
-    [ "$latest" = "$current" ] && continue
-    [ "$(printf '%s\n%s\n' "$current" "$latest" | newest_version)" = "$latest" ] || continue
-    underscored=$(printf '%s' "$latest" | tr . _)
-    archive_url=$(printf '%s' "$url" | sed "s|@V_@|$underscored|g; s|@V@|$latest|g")
-    if ! curl -fsSL --proto =https --proto-redir =https -o "$WORK/archive" "$archive_url"; then
-        echo "$name: $latest is tagged but $archive_url cannot be downloaded yet, left at $current." >&2
-        continue
-    fi
-    printf '%s\n' "$name" "$name=(\"$latest\" \"$(sha256_of "$WORK/archive")\")" >>"$WORK/own"
-done
-if [ -s "$WORK/own" ]; then
-    while read -r name && read -r line; do
-        record "$name" "$line"
-    done <"$WORK/own"
-fi
-
-##
-## 3. libjxl's highway and brotli, at the commits its deps.sh pins
-##
-
-if [ -f "$WORK/new/VER_LIBJXL" ]; then
-    jxl_version=$(pin_version <"$WORK/new/VER_LIBJXL")
-    git init -q "$WORK/libjxl" &&
-        git -C "$WORK/libjxl" fetch -q --depth 1 https://github.com/libjxl/libjxl "refs/tags/v$jxl_version" ||
-        die "cannot fetch libjxl v$jxl_version for its deps.sh"
-    git -C "$WORK/libjxl" show FETCH_HEAD:deps.sh >"$WORK/deps.sh" || die "libjxl v$jxl_version has no deps.sh"
-    for dependency in HIGHWAY BROTLI; do
-        commit=$(sed -n "s/^THIRD_PARTY_$dependency=\"\([0-9a-f]*\)\".*/\1/p" "$WORK/deps.sh")
-        [ -n "$commit" ] || die "libjxl v$jxl_version's deps.sh pins no THIRD_PARTY_$dependency"
-        line="VER_LIBJXL_$dependency=(\"$commit\" \"\")"
-        [ "$line" = "$(grep "^VER_LIBJXL_$dependency=" "$VERSIONS")" ] || record "VER_LIBJXL_$dependency" "$line"
-    done
-fi
 
 ##
 ## Report, and write

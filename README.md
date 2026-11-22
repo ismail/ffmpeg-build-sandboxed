@@ -19,25 +19,18 @@ original are not.
 * GPL and non-free codecs always on, with no option to turn them off.
 * Apple Silicon only. The Linux, Intel Mac, CUDA, VAAPI, AMF, Intel VPL and OpenCL code is
   removed, and so are `--full-static`, `--update` and the check for new releases of the original.
-* The build tools come from Homebrew instead of being compiled from source: pkg-config (pkgconf),
-  cmake, meson, ninja, autoconf, automake and libtool. nasm, yasm, m4, gettext and gperf are not
-  needed on Apple Silicon. pkg-config and cmake are kept from finding libraries installed by
+* The build tools come from Homebrew instead of being compiled from source: pkg-config (pkgconf)
+  and cmake. nasm, yasm, the autotools, m4, gettext and gperf are not needed. pkg-config and cmake are kept from finding libraries installed by
   Homebrew, and the build fails if `ffmpeg` or `ffprobe` loads any library that is not part of
   macOS.
 * OpenSSL is the only TLS library; GnuTLS and `--tls` are removed.
-* Libraries removed: openh264, rav1e, aom, vvenc, libvpx, xvidcore, twolame, opencore-amr, libtheora,
-  libvorbis, libogg, soxr, vid.stab, openjpeg, openal, libopenmpt, libgme, libsnappy, libssh,
-  libsrt, libzmq, zvbi, frei0r, LADSPA, LV2, VapourSynth, AviSynth, Vulkan, libplacebo, libbluray
-  and libudfread, and the text rendering libraries: libass, fribidi, harfbuzz, freetype,
-  fontconfig and libunibreak. So there is no `subtitles`, `ass` or `drawtext` filter; subtitle
-  streams are still read, converted and muxed by FFmpeg itself. FFmpeg's own encoders and
-  decoders cover most of the rest; see [Supported codecs and libraries](#supported-codecs-and-libraries) for what is
-  built.
+* Only x264, x265, LAME and fdk-aac are built, with zlib, xz, bzip2 and OpenSSL; every other
+  library of the original is removed. The build is for MP4 and MKV with H.264 or H.265 video and
+  AAC or MP3 audio; FFmpeg's own decoders still read most other formats. See
+  [Supported codecs and libraries](#supported-codecs-and-libraries) for what that leaves out.
 * FFmpeg 9.1 or newer only; snapshots, `--cleanup`, `--small` and installing from the script
   are removed.
-* xHE-AAC encoding with fdk-aac 3.0, and whisper.cpp always built with Metal.
-* libjxl's highway and brotli fetched in phase 1 instead of by its `deps.sh` during the build.
-* libcurl with HTTP/2 and HTTP/3, for FFmpeg 9.1's `libcurl` protocol.
+* xHE-AAC encoding with fdk-aac 3.0.
 * Parallel `make` for the packages that ran it single-threaded.
 * No ffplay, and so no SDL: ffplay is the only part of FFmpeg that uses SDL, and FFmpeg does
   not support SDL3 yet. `ffmpeg` and `ffprobe` are unaffected.
@@ -66,7 +59,7 @@ $ ./homebrew-dep-install.sh
 ```
 
 It installs Xcode's command line tools if they are missing, then
-`brew install gnupg pkgconf cmake meson ninja autoconf automake libtool`, and imports FFmpeg's
+`brew install gnupg pkgconf cmake`, and imports FFmpeg's
 release key `FCF986EA15E6E293A5644F10B4322F04D67658D8` into your gpg keyring. Running it again
 only installs what is missing. build-ffmpeg checks for the tools before it starts. Homebrew's `ffmpeg` is not needed, and the build
 does not use libraries installed by Homebrew.
@@ -143,12 +136,8 @@ signature check covers it. A new major version (10.x) means changing `FFMPEG_MAJ
 
 The libraries are pinned, version and SHA-256, in `src/10-versions.sh`. `./update-pins` brings
 the pins up to date:
-
-1. Every pin this package shares with the original project is taken from its newest release,
-   whose versions its CI has built together. `UPSTREAM` records which release that was.
-2. nghttp2, nghttp3, ngtcp2 and curl, which the original does not build, are looked up on GitHub,
-   and each new archive is downloaded once to compute its SHA-256.
-3. libjxl's highway and brotli follow the commits that the pinned libjxl's `deps.sh` names.
+every pin is taken from the original project's newest release, whose versions its CI has
+built together. `UPSTREAM` records which release that was.
 
 When the original's release also changed how it builds a package whose version changes,
 `update-pins` prints that change, since the new version may need it, but does not apply it:
@@ -224,8 +213,8 @@ Building FFmpeg 9.1.1, the latest 9.x release.
 
 `latest` here is unrestricted - it takes the highest version listed at
 <https://ffmpeg.org/releases/> regardless of major version, unlike the default which stays
-on 9.x. Releases before 9.1 are refused: the libcurl protocol and the xHE-AAC encoder,
-which are always built, first appeared in 9.1.
+on 9.x. Releases before 9.1 are refused: the xHE-AAC encoder, which is always built, first appeared
+in 9.1.
 
 No FFmpeg release is checksum-verified, pinned default or explicit override alike -
 `src/10-versions.sh` carries no checksum for it, since there is no longer one fixed tarball
@@ -240,83 +229,19 @@ exist is rejected up front rather than an hour later, when the FFmpeg download h
 `--disable` takes any package name from `--list-packages`, comma-separated or repeated:
 
 ```bash
-./build-ffmpeg --build --disable=x265,libvmaf
-./build-ffmpeg --build --disable=curl
+./build-ffmpeg --build --disable=fdk_aac
 ```
-
-`curl` also disables nghttp2, nghttp3 and ngtcp2, which nothing else uses.
-
-Disabling a package also disables the ones that cannot build without it, and says so — for
-example `--disable=lcms2` takes libjxl with it. That only covers dependencies the
-build blocks state explicitly; it is not a general solver, so it is still possible to disable
-something another package quietly needs.
 
 zlib, xz, bzip2 and OpenSSL cannot be disabled — they are marked `always built` in
 `--list-packages`.
 
 Names are validated before anything is built, so a typo costs a second rather than an hour.
 
-## HTTP/2 and HTTP/3 (libcurl)
-
-FFmpeg 9.1 added a `libcurl` protocol, an alternative to FFmpeg's own `http` protocol, which
-speaks HTTP/1.1 only. The script builds libcurl with HTTP/2 (nghttp2) and HTTP/3 over QUIC
-(ngtcp2 and nghttp3), statically and against the same OpenSSL as the rest of the build.
-
-FFmpeg's `http` protocol stays the default. Use libcurl for one URL with a `libcurl:` prefix,
-or for every `http://` and `https://` URL with `-prefer_libcurl 1`:
-
-```bash
-ffmpeg -i libcurl:https://example.com/video.mp4 ...
-ffmpeg -prefer_libcurl 1 -i https://example.com/stream.m3u8 ...
-```
-
-HTTPS uses HTTP/2 when the server offers it. HTTP/3 has to be asked for, because libcurl only
-tries it when told to: `-http_version 3` tries HTTP/3 and falls back to HTTP/2 or 1.1, and
-`-http_version 3only` fails instead of falling back. `ffmpeg -h protocol=libcurl` lists the
-other options.
-
-Certificates are verified by default (`-tls_verify 1`), against the system trust store, the
-one Keychain Access shows. `-ca_file` adds a CA bundle of your own.
-
-Only HTTP and HTTPS are built into this libcurl, since they are the only schemes FFmpeg's
-libcurl protocol accepts. `--disable=curl` leaves libcurl and its three libraries out.
-
-
 Environment variables:
 
 | Variable | Effect |
 | --- | --- |
 | `NUMJOBS=n` | number of parallel jobs (default: all CPU cores) |
-
-## Speech recognition (whisper.cpp)
-
-Every build includes [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and FFmpeg's
-`af_whisper` filter, which turns speech into text (subtitles, `-f srt`, or JSON metadata) inside
-a filter graph.
-
-whisper.cpp is built with its Metal backend, so it runs on the GPU, with the CPU backend
-(using Accelerate) as the fallback.
-
-### Models are not included
-
-No speech model is downloaded or installed. `af_whisper` takes the model as a runtime option
-and the files are large — roughly 75 MB for `tiny` up to ~3 GB for `large-v3`:
-
-```bash
-# fetch a model once, with whisper.cpp's own script
-git clone https://github.com/ggml-org/whisper.cpp
-./whisper.cpp/models/download-ggml-model.sh base.en
-
-# transcribe to SRT
-ffmpeg -i input.mp4 -vn -af "aformat=sample_fmts=s16:sample_rates=16000:channel_layouts=mono,\
-whisper=model=./whisper.cpp/models/ggml-base.en.bin:language=en:format=srt:destination=output.srt" \
-    -f null -
-```
-
-`af_whisper` wants 16 kHz mono signed 16-bit audio, which is what the `aformat` above is for;
-it passes the audio through unchanged and writes the transcription to `destination` (stdout
-when empty) in `text`, `srt` or `json`. Run `ffmpeg -h filter=whisper` for the full option
-list.
 
 ---
 
@@ -338,26 +263,19 @@ Always available, nothing to install:
 
 * `x264`: H.264 Video Codec (MPEG-4 AVC)
 * `x265`: H.265 Video Codec (HEVC)
-* `libsvtav1`: SVT-AV1 encoder
-* `libdav1d`: AV1 decoder from the VideoLAN and FFmpeg communities
-* VP8 and VP9 are decoded by FFmpeg's own decoders. There is no VP8 or VP9 encoder; SVT-AV1
-  encodes WebM.
 * `fdk_aac`: Fraunhofer FDK AAC Codec, and its xHE-AAC encoder (`libfdk_xhe_aac`)
 * `mp3`: MPEG-1 or MPEG-2 Audio Layer III (LAME)
-* `opus`: Lossy audio coding format
-* `webp`: Image format both lossless and lossy
-* `libjxl`: JPEG XL image format
-* `lcms2`: ICC profile support in the image decoders and the `iccdetect` and `iccgen` filters
-* `libvmaf`: The `libvmaf` filter, which scores video quality against a reference
-* `libmysofa`: SOFA HRTF reader for the `sofalizer` filter (binaural rendering)
-* `rubberband`: Time stretching and pitch shifting for the `rubberband` filter
-* `chromaprint`: Audio fingerprinting for the `chromaprint` muxer
-* `libzimg`: Scaling and colorspace conversion for the `zscale` filter
 * `openssl`: TLS for the `https` and `tls` protocols
-* `libcurl`: The `libcurl` protocol, HTTP and HTTPS with HTTP/2 and HTTP/3, see [HTTP/2 and HTTP/3](#http2-and-http3-libcurl)
-* `whisper`: whisper.cpp speech recognition for the `whisper` audio filter, with
-  [Metal](#speech-recognition-whispercpp). No speech model is shipped.
-* `libxml2`: XML parser required for the DASH and IMF demuxers
 * `zlib`, `xz` and `bzip2`: compression libraries that several formats and protocols use
+
+Everything else comes from FFmpeg itself. Among what that does not cover:
+
+* No AV1 decoding in software. FFmpeg's own AV1 decoder needs Video Toolbox, on M3 or newer.
+* No AV1, VP8 or VP9 encoding, and Opus and Vorbis only with FFmpeg's experimental encoders.
+  All four still decode.
+* No `subtitles`, `ass` or `drawtext` filter. Subtitle streams are still read, converted and
+  muxed.
+* No DASH (`.mpd`) or IMF input, and no Blu-ray input.
+* No WebP encoding, and no JPEG XL.
 
 ---

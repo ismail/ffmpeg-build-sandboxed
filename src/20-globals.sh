@@ -41,9 +41,8 @@ LDFLAGS="-L$WORKSPACE/lib"
 EXTRALIBS="-ldl -lpthread -lm -lz"
 # Video Toolbox is always there on macOS. The package functions add the rest.
 CONFIGURE_OPTIONS=("--enable-videotoolbox")
-# Names passed to --disable, as given on the command line. Group names are
-# expanded to the packages behind them in 90-build-order.sh, which is the first
-# point where PACKAGE_BUILD_ORDER exists to validate them against.
+# Names passed to --disable, as given on the command line. They are checked in
+# 90-build-order.sh, the first point where PACKAGE_BUILD_ORDER exists.
 # shellcheck disable=SC2034 # $DISABLE_REQUESTS is read by later fragments
 DISABLE_REQUESTS=()
 # True once the FFmpeg version to build has been resolved to an actual release -
@@ -154,9 +153,6 @@ export MACOSX_DEPLOYMENT_TARGET=11.0
 # shellcheck disable=SC2034 # $MJOBS is read by later fragments
 MJOBS="${NUMJOBS:-$(sysctl -n hw.ncpu)}"
 
-# Apple's libtool, for combining static libraries (build_x265). Homebrew installs GNU
-# libtool as glibtool and glibtoolize, so these names do not collide.
+# Apple's libtool, for combining static libraries (build_x265).
 # shellcheck disable=SC2034 # $MACOS_LIBTOOL is read by later fragments
 MACOS_LIBTOOL=/usr/bin/libtool
-# autoreconf runs "libtoolize" unless told otherwise.
-export LIBTOOLIZE=glibtoolize

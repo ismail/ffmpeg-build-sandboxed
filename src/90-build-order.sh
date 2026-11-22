@@ -17,37 +17,12 @@ PACKAGE_BUILD_ORDER=(
     openssl
 
     ## video library
-    dav1d
-    svtav1
     x264
     x265
-    zimg
-    libvmaf
 
     ## audio library
     lame
-    opus
     fdk_aac
-    libmysofa
-    rubberband
-    chromaprint
-
-    ## image library
-    libpng
-    lcms2
-    libjxl
-    libwebp
-
-    ## other library
-    # after openssl and zlib; curl last, because it links the three before it
-    nghttp2
-    nghttp3
-    ngtcp2
-    curl
-    libxml2
-
-    ## speech recognition
-    whisper
 )
 
 ##
@@ -58,31 +33,6 @@ PACKAGE_BUILD_ORDER=(
 # protect a few, allow the rest - means a package added later is disableable without
 # anyone remembering to register it.
 DISABLE_PROTECTED=" zlib xz bzip2 openssl "
-
-# Group names. One name on the command line, several packages behind it, for the
-# clusters where disabling a single member is never what anyone means.
-disable_expand_group() {
-    case $1 in
-    # Also a package name: without curl, the three libraries it links have no other user.
-    curl) echo "nghttp2 nghttp3 ngtcp2 curl" ;;
-    *) echo "$1" ;;
-    esac
-}
-
-# Packages that fail to configure when the named one is missing, so that
-# disabling a dependency takes its dependents with it instead of failing an hour
-# later. Only relationships that are explicit in the build blocks above are
-# listed: libjxl is built with JPEGXL_ENABLE_SKCMS=OFF so it uses lcms2, and
-# curl passes --with-nghttp2, --with-nghttp3 and --with-ngtcp2.
-# This is not a general dependency solver: a package with an
-# undeclared dependency on another can still be disabled into a broken build.
-disable_dependents_of() {
-    case $1 in
-    lcms2) echo "libjxl" ;;
-    nghttp2 | nghttp3 | ngtcp2) echo "curl" ;;
-    *) echo "" ;;
-    esac
-}
 
 # --list-packages. Derives the version and checksum through the same helper
 # download() uses, so a package whose VER_ array name has drifted out of sync
@@ -116,62 +66,33 @@ if $LIST_PACKAGES; then
     echo "${#PACKAGE_BUILD_ORDER[@]} packages, then ffmpeg $FFMPEG_VERSION."
     echo ""
     echo "Every name above can be passed to --disable except those marked"
-    echo "\"always built\". curl also disables nghttp2, nghttp3 and ngtcp2."
+    echo "\"always built\"."
     exit 0
 fi
 
-# Expand groups, follow dependents to a fixed point, and reject anything that is
-# not a package. Runs before the build loop rather than during it so that a typo
-# costs a second instead of an hour.
+# Rejects anything that is not a package before the build loop rather than during it, so
+# that a typo costs a second instead of an hour.
 DISABLED_PACKAGES=" "
 if [ ${#DISABLE_REQUESTS[@]} -gt 0 ]; then
-    DISABLE_QUEUE=()
     for DISABLE_NAME in "${DISABLE_REQUESTS[@]}"; do
-        # shellcheck disable=SC2207 # deliberate word splitting: groups expand to several names
-        DISABLE_QUEUE+=($(disable_expand_group "$DISABLE_NAME"))
-
         case " ${PACKAGE_BUILD_ORDER[*]} " in
         *" $DISABLE_NAME "*) ;;
         *)
-            if [ "$(disable_expand_group "$DISABLE_NAME")" = "$DISABLE_NAME" ]; then
-                echo "Error: --disable=$DISABLE_NAME is not a package. Run --list-packages for the names."
-                exit 1
-            fi
+            echo "Error: --disable=$DISABLE_NAME is not a package. Run --list-packages for the names."
+            exit 1
             ;;
         esac
-
         case "$DISABLE_PROTECTED" in
         *" $DISABLE_NAME "*)
             echo "Error: $DISABLE_NAME cannot be disabled - the build itself needs it."
             exit 1
             ;;
         esac
-    done
-
-    while [ ${#DISABLE_QUEUE[@]} -gt 0 ]; do
-        DISABLE_NAME="${DISABLE_QUEUE[0]}"
-        DISABLE_QUEUE=("${DISABLE_QUEUE[@]:1}")
-
         case "$DISABLED_PACKAGES" in
-        *" $DISABLE_NAME "*) continue ;;
+        *" $DISABLE_NAME "*) ;;
+        *) DISABLED_PACKAGES+="$DISABLE_NAME " ;;
         esac
-        DISABLED_PACKAGES+="$DISABLE_NAME "
-
-        for DISABLE_DEPENDENT in $(disable_dependents_of "$DISABLE_NAME"); do
-            # Already disabled, or already queued by another package that needs
-            # it - curl is reachable from three of its dependencies, and saying
-            # so twice reads like two different problems.
-            case "$DISABLED_PACKAGES" in
-            *" $DISABLE_DEPENDENT "*) continue ;;
-            esac
-            case " ${DISABLE_QUEUE[*]} " in
-            *" $DISABLE_DEPENDENT "*) continue ;;
-            esac
-            echo "Note: $DISABLE_DEPENDENT is disabled too - it does not build without $DISABLE_NAME."
-            DISABLE_QUEUE+=("$DISABLE_DEPENDENT")
-        done
     done
-
     echo "Disabled:$DISABLED_PACKAGES"
 fi
 

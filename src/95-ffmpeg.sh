@@ -91,13 +91,8 @@ fi
 
 download "$(ffmpeg_tarball_url "$FFMPEG_VERSION")" "$FFMPEG_ARCHIVE"
 
-# FFmpeg's configure autodetects libcurl. build_curl adds --enable-libcurl, which makes a
-# failed check an error; a build without it (--disable=curl) says --disable-libcurl, so
-# configure does not go looking.
-case " ${CONFIGURE_OPTIONS[*]} " in
-*" --enable-libcurl "*) ;;
-*) CONFIGURE_OPTIONS+=("--disable-libcurl") ;;
-esac
+# FFmpeg's configure autodetects libcurl, which is not built here.
+CONFIGURE_OPTIONS+=("--disable-libcurl")
 
 # No ffplay, which is the only part of FFmpeg that uses SDL, so SDL is not built.
 # --disable-sdl2 keeps configure from finding an SDL2 installed by Homebrew and linking it.

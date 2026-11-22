@@ -14,7 +14,7 @@
 # phase 2 cannot read anything in it except this package and the build directory
 # (sandbox/fetch.sb, sandbox/build.sb).
 #
-# Phase 1 runs only this repository's script, curl and git fetch: it resolves the FFmpeg
+# Phase 1 runs only this repository's script and curl: it resolves the FFmpeg
 # release and downloads and checksums every archive, and runs nothing from them.
 # Between the phases, FFmpeg's PGP signature is checked, and the build stops unless it
 # is a good signature from FFmpeg's release key.
@@ -149,8 +149,7 @@ run_sandboxed() {
     # run_sandboxed <profile> <command> [args...]
     # Runs the command in the build directory under one of the two profiles. TMPDIR
     # points into the build directory, so temporary files go where writes are allowed.
-    # PYTHONDONTWRITEBYTECODE stops meson's Python from trying to write .pyc files next
-    # to its own modules, outside the build directory. build.sb makes the home folder
+    # build.sb makes the home folder
     # unreadable, so phase 2 gets an empty HOME in the build directory: tools that read
     # dotfiles find none, instead of failing on them (git stops when ~/.gitconfig is
     # unreadable). The XDG variables would point those tools back into the home folder.
@@ -165,7 +164,7 @@ run_sandboxed() {
     (
         cd "$BUILD_DIR" || exit 1
         # shellcheck disable=SC2086 # RUN_UNSET is a list of options
-        /usr/bin/env $RUN_UNSET HOME="$RUN_HOME" TMPDIR="$BUILD_DIR/tmp" PYTHONDONTWRITEBYTECODE=1 \
+        /usr/bin/env $RUN_UNSET HOME="$RUN_HOME" TMPDIR="$BUILD_DIR/tmp" \
             /usr/bin/sandbox-exec -f "$RUN_PROFILE" \
             -D BUILD_DIR="$BUILD_DIR" -D HOME_DIR="$HOME_DIR" -D SCRIPT_DIR="$SCRIPT_DIR" "$@"
     )

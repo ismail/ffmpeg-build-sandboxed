@@ -4,12 +4,12 @@
 # Run once before the first build. Running it again only installs what is missing.
 #
 #   Xcode's command line tools   clang, make, git, curl
-#   Homebrew                     gnupg pkgconf cmake meson ninja autoconf automake libtool
+#   Homebrew                     gnupg pkgconf cmake
 #   gpg keyring                  FFmpeg's release signing key
 #
 # Written for /bin/bash 3.2, like build-ffmpeg.
 
-FORMULAE="gnupg pkgconf cmake meson ninja autoconf automake libtool"
+FORMULAE="gnupg pkgconf cmake"
 # "FFmpeg release signing key <ffmpeg-devel@ffmpeg.org>". Same value as in sandbox-build.
 FFMPEG_SIGNING_KEY="FCF986EA15E6E293A5644F10B4322F04D67658D8"
 KEYSERVER="hkps://keyserver.ubuntu.com"

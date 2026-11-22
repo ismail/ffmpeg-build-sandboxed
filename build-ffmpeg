@@ -100,10 +100,6 @@ start_build_logging
 . "$SCRIPT_DIR/src/packages/30-video.sh" || fragment_failed packages/30-video.sh
 # shellcheck source=src/packages/40-audio.sh
 . "$SCRIPT_DIR/src/packages/40-audio.sh" || fragment_failed packages/40-audio.sh
-# shellcheck source=src/packages/50-image.sh
-. "$SCRIPT_DIR/src/packages/50-image.sh" || fragment_failed packages/50-image.sh
-# shellcheck source=src/packages/55-other.sh
-. "$SCRIPT_DIR/src/packages/55-other.sh" || fragment_failed packages/55-other.sh
 
 # shellcheck source=src/90-build-order.sh
 . "$SCRIPT_DIR/src/90-build-order.sh" || fragment_failed 90-build-order.sh

@@ -3,31 +3,6 @@
 ## video library
 ##
 
-build_dav1d() {
-    if build "dav1d" "${VER_DAV1D[0]}"; then
-        download "https://code.videolan.org/videolan/dav1d/-/archive/$CURRENT_PACKAGE_VERSION/dav1d-$CURRENT_PACKAGE_VERSION.tar.gz"
-        make_dir build
-        execute meson build --prefix="${WORKSPACE}" --buildtype=release --default-library=static --libdir="${WORKSPACE}"/lib
-        execute ninja -C build
-        execute ninja -C build install
-        build_done "dav1d" "$CURRENT_PACKAGE_VERSION"
-    fi
-    CONFIGURE_OPTIONS+=("--enable-libdav1d")
-}
-
-build_svtav1() {
-    if build "svtav1" "${VER_SVTAV1[0]}"; then
-        download "https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v$CURRENT_PACKAGE_VERSION/SVT-AV1-v$CURRENT_PACKAGE_VERSION.tar.gz" "svtav1-$CURRENT_PACKAGE_VERSION.tar.gz"
-        cd "${PACKAGES}/svtav1-$CURRENT_PACKAGE_VERSION/Build/linux" || exit
-        execute cmake -DCMAKE_INSTALL_PREFIX="${WORKSPACE}" -DENABLE_SHARED=off -DBUILD_SHARED_LIBS=OFF ../.. -G"Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
-        execute make -j "$MJOBS"
-        execute make install
-        execute cp SvtAv1Enc.pc "${WORKSPACE}/lib/pkgconfig/"
-        build_done "svtav1" "$CURRENT_PACKAGE_VERSION"
-    fi
-    CONFIGURE_OPTIONS+=("--enable-libsvtav1")
-}
-
 build_x264() {
     if build "x264" "${VER_X264[0]}"; then
         download "https://code.videolan.org/videolan/x264/-/archive/$CURRENT_PACKAGE_VERSION/x264-$CURRENT_PACKAGE_VERSION.tar.gz" "x264-$CURRENT_PACKAGE_VERSION.tar.gz"
@@ -95,52 +70,4 @@ build_x265() {
         build_done "x265" "$CURRENT_PACKAGE_VERSION"
     fi
     CONFIGURE_OPTIONS+=("--enable-libx265")
-}
-
-build_zimg() {
-    if build "zimg" "${VER_ZIMG[0]}"; then
-        download "https://github.com/sekrit-twc/zimg/archive/refs/tags/release-$CURRENT_PACKAGE_VERSION.tar.gz" "zimg-$CURRENT_PACKAGE_VERSION.tar.gz" "zimg"
-        cd "zimg-release-$CURRENT_PACKAGE_VERSION" || exit
-        execute glibtoolize -i -f -q
-        execute ./autogen.sh --prefix="${WORKSPACE}"
-        execute ./configure --prefix="${WORKSPACE}" --enable-static --disable-shared
-        execute make -j "$MJOBS"
-        execute make install
-        build_done "zimg" "$CURRENT_PACKAGE_VERSION"
-    fi
-    CONFIGURE_OPTIONS+=("--enable-libzimg")
-}
-
-# libvmaf is a quality metric, not a codec: it backs the vmaf filter, which scores a
-# distorted stream against a reference.
-build_libvmaf() {
-    if build "libvmaf" "${VER_LIBVMAF[0]}"; then
-        download "https://github.com/Netflix/vmaf/archive/refs/tags/v$CURRENT_PACKAGE_VERSION.tar.gz" "vmaf-$CURRENT_PACKAGE_VERSION.tar.gz"
-
-        # The default VMAF models ship as JSON under model/ and are compiled into the library
-        # with xxd, which macOS has in /usr/bin. vf_libvmaf's "model" option defaults to
-        # vmaf_v0.6.1 and loads it from there, so without them the filter fails at runtime.
-
-        # The meson project lives in libvmaf/, not at the top of the repository.
-        cd libvmaf || exit
-
-        # enable_float pulls in the legacy floating-point feature extractors, which only add the
-        # vmaf_float_* model variants ffmpeg never asks for by default; the fixed-point path is the
-        # one upstream recommends. enable_tools would build the "vmaf" CLI and enable_docs wants
-        # doxygen - neither is of any use to ffmpeg.
-        execute meson setup build --prefix="${WORKSPACE}" --libdir="${WORKSPACE}"/lib --buildtype=release --default-library=static \
-            -Denable_tests=false -Denable_docs=false -Denable_tools=false \
-            -Denable_float=false -Dbuilt_in_models=true
-        execute ninja -C build -j "$MJOBS"
-        execute ninja -C build install
-
-        # libvmaf bundles libsvm (src/libsvm/svm.cpp) and compiles it into libvmaf.a, so the archive
-        # needs the C++ runtime. meson never links the static library, so it does not notice and
-        # generates a libvmaf.pc without it; ffmpeg links with $CC, and its configure would report
-        # only the misleading "libvmaf not found using pkg-config".
-        apply_inline_patch "${WORKSPACE}/lib/pkgconfig/libvmaf.pc" "s|^\(Libs:.*\)|\1 -lc++|"
-
-        build_done "libvmaf" "$CURRENT_PACKAGE_VERSION"
-    fi
-    CONFIGURE_OPTIONS+=("--enable-libvmaf")
 }
