@@ -3,18 +3,9 @@
 ## FFmpeg
 ##
 
-# --extra-version is appended to whatever version string ffmpeg derives for
-# itself; on macOS it is what makes the version show up at all. See also the
-# .git -> .git.bak dance below, which keeps ffmpeg from describing *this*
-# repository instead of its own tree.
-EXTRA_VERSION="${FFMPEG_VERSION}"
-
-if ! $FETCH_ONLY && [ -d "$CWD/.git" ]; then
-    echo -e "\nTemporarily moving .git dir to .git.bak to workaround ffmpeg build bug" #causing ffmpeg version number to be wrong
-    mv "$CWD/.git" "$CWD/.git.bak"
-    # Restored even when the build fails and exits early - by on_exit() in
-    # 30-helpers.sh, which the entry point has installed as the EXIT trap.
-fi
+# No --extra-version, and nothing done about a .git directory around the build: a release
+# tarball carries its version in a file (FF_VERSION), which ffbuild/version.sh prefers to
+# anything git says, so "ffmpeg -version" shows the release number as it is.
 
 # Unlike every dependency above, ffmpeg deliberately takes part in none of the
 # .done bookkeeping: no build() guard, no build_done(). CONFIGURE_OPTIONS is
@@ -113,15 +104,10 @@ execute ./configure "${CONFIGURE_OPTIONS[@]}" \
     --extra-libs="${EXTRALIBS}" \
     --pkgconfigdir="$WORKSPACE/lib/pkgconfig" \
     --pkg-config-flags="--static" \
-    --prefix="${WORKSPACE}" \
-    --extra-version="${EXTRA_VERSION}"
+    --prefix="${WORKSPACE}"
 
 execute make -j "$MJOBS"
 execute make install
-
-if [ -d "$CWD/.git.bak" ]; then
-    mv "$CWD/.git.bak" "$CWD/.git"
-fi
 
 verify_binary_type
 

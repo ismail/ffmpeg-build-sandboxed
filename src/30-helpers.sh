@@ -555,13 +555,9 @@ report_failure() {
 # Single EXIT handler for every way the script can end: normal completion, a
 # failed build step, Ctrl+C. The entry point installs it with "trap on_exit
 # EXIT", so no fragment may set its own EXIT trap afterwards - it would replace
-# this one, losing the .git restore and the log teardown.
+# this one, losing the log teardown.
 on_exit() {
     EXIT_STATUS=$?
-    # Restore .git even when the build fails and exits early; see 95-ffmpeg.sh.
-    if [ -d "$CWD/.git.bak" ]; then
-        mv "$CWD/.git.bak" "$CWD/.git"
-    fi
     # The bug-report hint is only for genuine failures of a supported build: an
     # interrupted run was stopped deliberately, an explicit --ffmpeg-version
     # (a release outside FFMPEG_MAJOR_VERSION.x) is a combination the
