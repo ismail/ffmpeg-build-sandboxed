@@ -27,8 +27,11 @@ original are not.
 * OpenSSL is the only TLS library; GnuTLS and `--tls` are removed.
 * Libraries removed: openh264, rav1e, aom, vvenc, libvpx, xvidcore, twolame, opencore-amr, libtheora,
   libvorbis, libogg, soxr, vid.stab, openjpeg, openal, libopenmpt, libgme, libsnappy, libssh,
-  libsrt, libzmq, zvbi, frei0r, LADSPA, LV2, VapourSynth, AviSynth, Vulkan and libplacebo. FFmpeg's own encoders and decoders cover
-  most of them; see [Supported codecs and libraries](#supported-codecs-and-libraries) for what is
+  libsrt, libzmq, zvbi, frei0r, LADSPA, LV2, VapourSynth, AviSynth, Vulkan, libplacebo, libbluray
+  and libudfread, and the text rendering libraries: libass, fribidi, harfbuzz, freetype,
+  fontconfig and libunibreak. So there is no `subtitles`, `ass` or `drawtext` filter; subtitle
+  streams are still read, converted and muxed by FFmpeg itself. FFmpeg's own encoders and
+  decoders cover most of the rest; see [Supported codecs and libraries](#supported-codecs-and-libraries) for what is
   built.
 * FFmpeg 9.1 or newer only; snapshots, `--cleanup`, `--small` and installing from the script
   are removed.
@@ -238,19 +241,13 @@ exist is rejected up front rather than an hour later, when the FFmpeg download h
 
 ```bash
 ./build-ffmpeg --build --disable=x265,libvmaf
-./build-ffmpeg --build --disable=bluray --disable=curl
+./build-ffmpeg --build --disable=curl
 ```
 
-Two names stand for a group rather than one package, because disabling a single member of
-these is never what anyone means:
-
-| Group | Packages |
-| --- | --- |
-| `bluray` | libudfread, libbluray |
-| `curl` | nghttp2, nghttp3, ngtcp2, curl |
+`curl` also disables nghttp2, nghttp3 and ngtcp2, which nothing else uses.
 
 Disabling a package also disables the ones that cannot build without it, and says so — for
-example `--disable=freetype2` takes harfbuzz, fontconfig and libass with it. That table only covers dependencies the
+example `--disable=lcms2` takes libjxl with it. That only covers dependencies the
 build blocks state explicitly; it is not a general solver, so it is still possible to disable
 something another package quietly needs.
 
@@ -356,13 +353,8 @@ Always available, nothing to install:
 * `rubberband`: Time stretching and pitch shifting for the `rubberband` filter
 * `chromaprint`: Audio fingerprinting for the `chromaprint` muxer
 * `libzimg`: Scaling and colorspace conversion for the `zscale` filter
-* `libbluray`: The `bluray:` protocol, for reading Blu-ray playlists
 * `openssl`: TLS for the `https` and `tls` protocols
 * `libcurl`: The `libcurl` protocol, HTTP and HTTPS with HTTP/2 and HTTP/3, see [HTTP/2 and HTTP/3](#http2-and-http3-libcurl)
-* `libass`: Subtitle renderer for the `subtitles` and `ass` filters, so SRT and ASS subtitles can be burned into video.
-  Built together with `fribidi` (bidirectional text), `harfbuzz` (text shaping), `libunibreak` (Unicode line
-  breaking for CJK and Thai) and `fontconfig` (font lookup by name). The latter three also make `drawtext`
-  accept `font=Helvetica` instead of only an explicit `fontfile=` path.
 * `whisper`: whisper.cpp speech recognition for the `whisper` audio filter, with
   [Metal](#speech-recognition-whispercpp). No speech model is shipped.
 * `libxml2`: XML parser required for the DASH and IMF demuxers

@@ -104,10 +104,6 @@ start_build_logging
 . "$SCRIPT_DIR/src/packages/50-image.sh" || fragment_failed packages/50-image.sh
 # shellcheck source=src/packages/55-other.sh
 . "$SCRIPT_DIR/src/packages/55-other.sh" || fragment_failed packages/55-other.sh
-# shellcheck source=src/packages/60-text-subtitle.sh
-. "$SCRIPT_DIR/src/packages/60-text-subtitle.sh" || fragment_failed packages/60-text-subtitle.sh
-# shellcheck source=src/packages/70-optical.sh
-. "$SCRIPT_DIR/src/packages/70-optical.sh" || fragment_failed packages/70-optical.sh
 
 # shellcheck source=src/90-build-order.sh
 . "$SCRIPT_DIR/src/90-build-order.sh" || fragment_failed 90-build-order.sh

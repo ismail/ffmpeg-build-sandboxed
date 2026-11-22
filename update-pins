@@ -259,6 +259,6 @@ if [ -n "$CHANGES" ]; then
     echo ""
     echo "Updated src/10-versions.sh. Run ./sandbox-build: the packages whose version changed are"
     echo "rebuilt, the rest are kept. After a new major version of a library others link against"
-    echo "(OpenSSL, zlib, freetype), rebuild everything instead:"
+    echo "(OpenSSL, zlib), rebuild everything instead:"
     echo "  rm -rf sandbox-work/workspace sandbox-work/packages/*.done"
 fi

@@ -39,24 +39,12 @@ PACKAGE_BUILD_ORDER=(
     libwebp
 
     ## other library
-    freetype2
     # after openssl and zlib; curl last, because it links the three before it
     nghttp2
     nghttp3
     ngtcp2
     curl
-
-    ## text shaping and subtitle library
     libxml2
-    fribidi
-    harfbuzz
-    fontconfig
-    libunibreak
-    libass
-
-    ## optical media library
-    libudfread
-    libbluray
 
     ## speech recognition
     whisper
@@ -75,7 +63,6 @@ DISABLE_PROTECTED=" zlib xz bzip2 openssl "
 # clusters where disabling a single member is never what anyone means.
 disable_expand_group() {
     case $1 in
-    bluray) echo "libudfread libbluray" ;;
     # Also a package name: without curl, the three libraries it links have no other user.
     curl) echo "nghttp2 nghttp3 ngtcp2 curl" ;;
     *) echo "$1" ;;
@@ -85,19 +72,12 @@ disable_expand_group() {
 # Packages that fail to configure when the named one is missing, so that
 # disabling a dependency takes its dependents with it instead of failing an hour
 # later. Only relationships that are explicit in the build blocks above are
-# listed: libbluray needs libudfread, libass passes --enable-fontconfig and
-# --enable-libunibreak, harfbuzz and fontconfig need freetype, fontconfig is
-# configured with --enable-libxml2, libjxl is built with JPEGXL_ENABLE_SKCMS=OFF
-# so it uses lcms2, and curl passes --with-nghttp2, --with-nghttp3 and
-# --with-ngtcp2.
+# listed: libjxl is built with JPEGXL_ENABLE_SKCMS=OFF so it uses lcms2, and
+# curl passes --with-nghttp2, --with-nghttp3 and --with-ngtcp2.
 # This is not a general dependency solver: a package with an
 # undeclared dependency on another can still be disabled into a broken build.
 disable_dependents_of() {
     case $1 in
-    libudfread) echo "libbluray" ;;
-    freetype2) echo "harfbuzz fontconfig libass" ;;
-    libxml2) echo "fontconfig" ;;
-    fontconfig | libunibreak | fribidi | harfbuzz) echo "libass" ;;
     lcms2) echo "libjxl" ;;
     nghttp2 | nghttp3 | ngtcp2) echo "curl" ;;
     *) echo "" ;;
@@ -136,8 +116,7 @@ if $LIST_PACKAGES; then
     echo "${#PACKAGE_BUILD_ORDER[@]} packages, then ffmpeg $FFMPEG_VERSION."
     echo ""
     echo "Every name above can be passed to --disable except those marked"
-    echo "\"always built\". Group names: bluray (libudfread, libbluray), and curl, which"
-    echo "also disables nghttp2, nghttp3 and ngtcp2."
+    echo "\"always built\". curl also disables nghttp2, nghttp3 and ngtcp2."
     exit 0
 fi
 
@@ -180,8 +159,8 @@ if [ ${#DISABLE_REQUESTS[@]} -gt 0 ]; then
 
         for DISABLE_DEPENDENT in $(disable_dependents_of "$DISABLE_NAME"); do
             # Already disabled, or already queued by another package that needs
-            # it - libass is reachable from several of its dependencies, and
-            # saying so twice reads like two different problems.
+            # it - curl is reachable from three of its dependencies, and saying
+            # so twice reads like two different problems.
             case "$DISABLED_PACKAGES" in
             *" $DISABLE_DEPENDENT "*) continue ;;
             esac

@@ -60,23 +60,11 @@ VER_LIBJXL_BROTLI=("db24a98aed38a16de78cc05ca15cdd8dc2a0d92d" "")
 VER_LIBWEBP=("1.6.0" "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564")
 
 ## other library
-VER_FREETYPE2=("2.15.0" "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5")
 VER_NGHTTP2=("1.71.0" "c0f55121d88650e4b9227aec28cebaf664d2417ca60fe70be0f8d38829f52116")
 VER_NGHTTP3=("1.19.0" "228e17f5cc3d4de7bfced9912bd09de30e7f45741cc47503cf88d3fa9209e155")
 VER_NGTCP2=("1.26.0" "7804aa0fa1c39942ba322a90805824c37231f7675b08d0c3cc4332858a7b085e")
 VER_CURL=("8.23.0" "8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5")
-
-## text shaping and subtitle library
 VER_LIBXML2=("2.15.4" "98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821")
-VER_FRIBIDI=("1.0.18" "1de5e8073d035388b71d0b2d452b1da1f8caeea8a7702997b401fe1b6250727f")
-VER_HARFBUZZ=("15.1.0" "0fc7c565443a5f4be7da65ac5ee5bd737d9b158dc908708b7689a0a5796b0c8d")
-VER_FONTCONFIG=("2.18.3" "4f7b554a38cdf78c033f666c8871f3749e14a094f65a07f630c91ed0b43d35e3")
-VER_LIBUNIBREAK=("8.0.1" "ac0dcc96c395bc86ff7f86f6b91d8b45bc8c39db775f3f1e73f947a11520737b")
-VER_LIBASS=("0.17.5" "2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc")
-# libbluray's only mandatory dependency, and a separate package because it cannot be
-# anything else: see the comment on build_libudfread.
-VER_LIBUDFREAD=("1.2.0" "bb477cbd4cfbfc7787d9d05b71ee5e70430f5cfebf1297497f7e83547958050f")
-VER_LIBBLURAY=("1.5.0" "f676408e91a5d321abf8b8d4dfdae36205c297dab5c54c3ec519639025f474a2")
 
 ## speech recognition
 # whisper.cpp, for the af_whisper filter.
