@@ -1,0 +1,6 @@
+# sandbox-build default build directory
+/sandbox-work/
+# build-ffmpeg run directly from here
+/packages/
+/workspace/
+/build.log
