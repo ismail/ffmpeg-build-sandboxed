@@ -83,9 +83,11 @@ $ ./sandbox-build
 In both phases nothing outside the build directory is writable, except the per-user temporary
 and cache directories under `/private/var/folders` that clang and xcrun write to, and `~/.ssh`, `~/.gnupg`,
 `~/.aws`, `~/.config/gh`, `~/.netrc` and `~/Library/Keychains` are unreadable. The profiles
-are [sandbox/fetch.sb](sandbox/fetch.sb) and [sandbox/build.sb](sandbox/build.sb). Before
-each phase, `sandbox-build` checks that the profile actually confines writes (and, for the
-build, blocks the network) on your machine.
+are [sandbox/fetch.sb](sandbox/fetch.sb) and [sandbox/build.sb](sandbox/build.sb). They also
+refuse to have a program started through LaunchServices (`open`), Apple Events or launchd,
+because macOS would run it outside the sandbox. Before each phase, `sandbox-build` checks
+that the profile actually confines writes, that `open` and `launchctl submit` fail inside it,
+and, for the build, that the network is blocked.
 
 Between the phases it checks FFmpeg's PGP signature with `gpg` and your keyring, and stops
 unless it is a good signature from the FFmpeg release key

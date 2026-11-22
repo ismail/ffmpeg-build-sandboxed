@@ -172,9 +172,9 @@ run_sandboxed() {
 check_sandbox() {
     # check_sandbox <profile> <network: allowed|denied>
     # Confirms that the profile does what it says on this machine before anything runs
-    # under it: a write inside the build directory works, one outside does not, and with
-    # "denied" the network is unreachable. Each check would also catch a profile that
-    # macOS refuses to load.
+    # under it: a write inside the build directory works, one outside does not, nothing
+    # can be started outside the sandbox, and with "denied" the network is unreachable.
+    # Each check would also catch a profile that macOS refuses to load.
     CHECK_PROBE="sandbox-probe.$$"
 
     rm -f "$BUILD_DIR/tmp/$CHECK_PROBE"
@@ -201,7 +201,35 @@ check_sandbox() {
         fi
     fi
 
-    echo "sandbox/$1: writes confined to $BUILD_DIR, network $2."
+    # A program started by LaunchServices or launchd runs outside the sandbox. open and
+    # launchctl submit exit 0 when the start was accepted, so the payload does nothing.
+    CHECK_APP="$BUILD_DIR/tmp/$CHECK_PROBE.app"
+    CHECK_LABEL="org.ffmpeg-build-sandboxed.$CHECK_PROBE"
+    mkdir -p "$CHECK_APP/Contents/MacOS"
+    printf '#!/bin/sh\nexit 0\n' >"$CHECK_APP/Contents/MacOS/probe"
+    chmod +x "$CHECK_APP/Contents/MacOS/probe"
+    printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+        '<plist version="1.0"><dict>' \
+        '<key>CFBundleExecutable</key><string>probe</string>' \
+        "<key>CFBundleIdentifier</key><string>$CHECK_LABEL</string>" \
+        '<key>CFBundlePackageType</key><string>APPL</string>' \
+        '<key>LSUIElement</key><true/>' \
+        '</dict></plist>' >"$CHECK_APP/Contents/Info.plist"
+    CHECK_STARTED=""
+    if run_sandboxed "$1" /usr/bin/open -g -j -n "$CHECK_APP" 2>/dev/null; then
+        CHECK_STARTED=" open"
+    fi
+    if run_sandboxed "$1" /bin/launchctl submit -l "$CHECK_LABEL" -- /usr/bin/true 2>/dev/null; then
+        launchctl remove "$CHECK_LABEL" 2>/dev/null
+        CHECK_STARTED="$CHECK_STARTED launchctl"
+    fi
+    rm -rf "$CHECK_APP"
+    if [ -n "$CHECK_STARTED" ]; then
+        die "sandbox/$1 does not work here: code inside it can start a program outside it (accepted by:$CHECK_STARTED)."
+    fi
+
+    echo "sandbox/$1: writes confined to $BUILD_DIR, nothing started outside it, network $2."
 }
 
 check_ffmpeg_signature() {

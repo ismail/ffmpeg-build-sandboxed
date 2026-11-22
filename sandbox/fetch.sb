@@ -16,6 +16,14 @@
 (version 1)
 (allow default)
 
+;; Nothing started outside the sandbox. A program that LaunchServices (/usr/bin/open),
+;; an Apple Event or launchd starts is not a child of this process, so it runs unsandboxed,
+;; with the network and write access everywhere. Without lsopen, /usr/bin/open does exactly
+;; that. launchd already refuses jobs from sandboxed processes; job-creation says so here.
+(deny lsopen)
+(deny appleevent-send)
+(deny job-creation)
+
 ;; Writes only inside the build directory, the per-user temporary and cache
 ;; directories that clang and xcrun use, and the usual devices.
 (deny file-write*
