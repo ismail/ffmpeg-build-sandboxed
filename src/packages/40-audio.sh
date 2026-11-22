@@ -29,30 +29,6 @@ build_opus() {
     CONFIGURE_OPTIONS+=("--enable-libopus")
 }
 
-build_libogg() {
-    if build "libogg" "${VER_LIBOGG[0]}"; then
-        download "https://ftp.osuosl.org/pub/xiph/releases/ogg/libogg-$CURRENT_PACKAGE_VERSION.tar.xz"
-        execute ./configure --prefix="${WORKSPACE}" --disable-shared --enable-static
-        execute make -j "$MJOBS"
-        execute make install
-        build_done "libogg" "$CURRENT_PACKAGE_VERSION"
-    fi
-}
-
-build_libvorbis() {
-    if build "libvorbis" "${VER_LIBVORBIS[0]}"; then
-        download "https://ftp.osuosl.org/pub/xiph/releases/vorbis/libvorbis-$CURRENT_PACKAGE_VERSION.tar.gz"
-        apply_inline_patch configure.ac 's/-force_cpusubtype_ALL//g'
-        execute ./autogen.sh --prefix="${WORKSPACE}"
-        execute ./configure --prefix="${WORKSPACE}" --with-ogg-libraries="${WORKSPACE}"/lib --with-ogg-includes="${WORKSPACE}"/include/ --enable-static --disable-shared --disable-oggtest
-        execute make -j "$MJOBS"
-        execute make install
-
-        build_done "libvorbis" "$CURRENT_PACKAGE_VERSION"
-    fi
-    CONFIGURE_OPTIONS+=("--enable-libvorbis")
-}
-
 build_fdk_aac() {
     if build "fdk_aac" "${VER_FDK_AAC[0]}"; then
         download "https://sourceforge.net/projects/opencore-amr/files/fdk-aac/fdk-aac-$CURRENT_PACKAGE_VERSION.tar.gz/download?use_mirror=gigenet" "fdk-aac-$CURRENT_PACKAGE_VERSION.tar.gz"
@@ -65,27 +41,11 @@ build_fdk_aac() {
     CONFIGURE_OPTIONS+=("--enable-libfdk-aac")
 
     # fdk-aac 3.0 builds a second library by default, libfdk-xhe-aac, the xHE-AAC (USAC)
-    # encoder, and installs fdk-xhe-aac.pc next to fdk-aac.pc. FFmpeg 9.1 is the first
-    # release with a wrapper for it, and its configure stops on --enable-libfdk-xhe-aac when
-    # the library cannot be found (require_pkg_config), so the flag depends on both.
-    if [ -f "${WORKSPACE}/lib/pkgconfig/fdk-xhe-aac.pc" ] && ffmpeg_at_least "9.1"; then
+    # encoder, and installs fdk-xhe-aac.pc next to fdk-aac.pc. FFmpeg's configure stops on
+    # --enable-libfdk-xhe-aac when the library cannot be found (require_pkg_config).
+    if [ -f "${WORKSPACE}/lib/pkgconfig/fdk-xhe-aac.pc" ]; then
         CONFIGURE_OPTIONS+=("--enable-libfdk-xhe-aac")
     fi
-}
-
-build_soxr() {
-    if build "soxr" "${VER_SOXR[0]}"; then
-        download "https://sourceforge.net/projects/soxr/files/soxr-$CURRENT_PACKAGE_VERSION-Source.tar.xz/download?use_mirror=gigenet" "soxr-$CURRENT_PACKAGE_VERSION.tar.xz"
-
-        mkdir build || exit
-        cd build || exit
-        execute cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="${WORKSPACE}" -DBUILD_SHARED_LIBS:bool=off -DWITH_OPENMP:bool=off -DBUILD_TESTS:bool=off -Wno-dev ..
-        execute make -j "$MJOBS"
-        execute make install
-
-        build_done "soxr" "$CURRENT_PACKAGE_VERSION"
-    fi
-    CONFIGURE_OPTIONS+=("--enable-libsoxr")
 }
 
 build_libmysofa() {

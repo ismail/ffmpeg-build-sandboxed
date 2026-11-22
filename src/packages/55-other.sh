@@ -13,15 +13,9 @@
 #   ngtcp2   QUIC, with its OpenSSL crypto helper libngtcp2_crypto_ossl
 #   curl     libcurl, linked against the three above, the workspace OpenSSL and zlib
 #
-# ngtcp2 needs the QUIC API that OpenSSL has had since 3.5 (SSL_set_quic_tls_cbs). FFmpeg
-# before 9.1 has no libcurl protocol, so none of the four is built for it.
-libcurl_stack_wanted() {
-    ffmpeg_at_least "9.1"
-}
+# ngtcp2 needs the QUIC API that OpenSSL has had since 3.5 (SSL_set_quic_tls_cbs).
 
 build_nghttp2() {
-    if ! libcurl_stack_wanted; then return; fi
-
     if build "nghttp2" "${VER_NGHTTP2[0]}"; then
         download "https://github.com/nghttp2/nghttp2/releases/download/v$CURRENT_PACKAGE_VERSION/nghttp2-$CURRENT_PACKAGE_VERSION.tar.xz"
         # --enable-lib-only builds libnghttp2 alone: no nghttp, nghttpd and nghttpx programs,
@@ -34,8 +28,6 @@ build_nghttp2() {
 }
 
 build_nghttp3() {
-    if ! libcurl_stack_wanted; then return; fi
-
     if build "nghttp3" "${VER_NGHTTP3[0]}"; then
         download "https://github.com/ngtcp2/nghttp3/releases/download/v$CURRENT_PACKAGE_VERSION/nghttp3-$CURRENT_PACKAGE_VERSION.tar.xz"
         execute ./configure --prefix="${WORKSPACE}" --disable-shared --enable-static --enable-lib-only
@@ -46,8 +38,6 @@ build_nghttp3() {
 }
 
 build_ngtcp2() {
-    if ! libcurl_stack_wanted; then return; fi
-
     if build "ngtcp2" "${VER_NGTCP2[0]}"; then
         download "https://github.com/ngtcp2/ngtcp2/releases/download/v$CURRENT_PACKAGE_VERSION/ngtcp2-$CURRENT_PACKAGE_VERSION.tar.xz"
         # configure decides whether to build libngtcp2_crypto_ossl with a link test against
@@ -64,8 +54,6 @@ build_ngtcp2() {
 }
 
 build_curl() {
-    if ! libcurl_stack_wanted; then return; fi
-
     if build "curl" "${VER_CURL[0]}"; then
         # The release tag spells the version with underscores: curl-8_23_0.
         download "https://github.com/curl/curl/releases/download/curl-${CURRENT_PACKAGE_VERSION//./_}/curl-$CURRENT_PACKAGE_VERSION.tar.xz"

@@ -8,6 +8,7 @@
 ;; Parameters, passed by sandbox-build with sandbox-exec -D:
 ;;   BUILD_DIR  the build directory, fully resolved (pwd -P)
 ;;   HOME_DIR   the home directory, fully resolved (pwd -P)
+;;   SCRIPT_DIR the directory of build-ffmpeg and this profile, fully resolved
 
 (version 1)
 (allow default)
@@ -38,11 +39,16 @@
             (regex #"^/dev/fd/[0-9]+$")
             (regex #"^/dev/tty[a-z0-9]*$"))))
 
-;; Credentials a build has no reason to read.
-(deny file-read*
-    (subpath (string-append (param "HOME_DIR") "/.ssh"))
-    (subpath (string-append (param "HOME_DIR") "/.gnupg"))
-    (subpath (string-append (param "HOME_DIR") "/.aws"))
-    (subpath (string-append (param "HOME_DIR") "/.config/gh"))
-    (literal (string-append (param "HOME_DIR") "/.netrc"))
-    (subpath (string-append (param "HOME_DIR") "/Library/Keychains")))
+;; No file contents in the home folder can be read, except this package and the build
+;; directory. Nothing read could be sent anywhere, but it could be hidden in the binary,
+;; which runs outside the sandbox later. Metadata stays readable, so path lookups and
+;; realpath() work; directory listings and file contents do not. sandbox-build points HOME
+;; at an empty directory in the build directory for this phase, so tools that look for
+;; dotfiles look there.
+(deny file-read-data file-read-xattr
+    (require-all
+        (subpath (param "HOME_DIR"))
+        (require-not
+            (require-any
+                (subpath (param "SCRIPT_DIR"))
+                (subpath (param "BUILD_DIR"))))))

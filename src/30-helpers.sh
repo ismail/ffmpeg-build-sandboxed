@@ -114,11 +114,6 @@ latest_ffmpeg_version() {
 
 ffmpeg_tarball_url() {
     # ffmpeg_tarball_url <version>
-    if [ "$1" = "snapshot" ]; then
-        printf 'https://ffmpeg.org/releases/ffmpeg-snapshot.tar.bz2'
-        return
-    fi
-
     # Every release, pinned or not, comes from the same place latest_ffmpeg_version
     # discovers it - ffmpeg.org publishes no GitHub releases, so there is no
     # GitHub tag archive to fall back to.
@@ -403,11 +398,11 @@ fetch_package() {
 fetch_state_args() {
     # The options of this run that decide which sources are needed, in a canonical order,
     # so that --offline can tell whether it was given the ones --fetch-only saw. Options
-    # that only decide what happens to the result (install, --small) are left out.
+    # that do not decide which sources are needed are left out.
     # shellcheck disable=SC2086 # split on purpose: INVOCATION_ARGS is the entry point's "$*"
     for FETCH_STATE_ARG in $INVOCATION_ARGS; do
         case $FETCH_STATE_ARG in
-        --fetch-only | --offline | -b | --build | -c | --cleanup | --small | --skip-install | --auto-install) ;;
+        --fetch-only | --offline | -b | --build) ;;
         *) printf '%s\n' "$FETCH_STATE_ARG" ;;
         esac
     done | sort | tr '\n' ' '
@@ -451,11 +446,22 @@ execute() {
     fi
 }
 
+# Every cmake configure step gets a policy floor for old CMakeLists, and the isolation from
+# Homebrew that PKG_CONFIG_LIBDIR gives pkg-config. Homebrew's cmake searches its own prefix
+# for libraries and packages, and the find commands also derive prefixes from PATH, so a
+# library Homebrew installed could stand in for one built here. /usr/local is ignored for the
+# same reason. Ignoring the prefix also hides Homebrew's pkg-config from find_program, so
+# FindPkgConfig is given it by path. The user package registry (~/.cmake/packages) is not
+# read either.
+CMAKE_IGNORED_PREFIXES="${HOMEBREW_PREFIX:-/opt/homebrew};/usr/local"
 cmake() {
     if [[ "$1" == "--build" ]]; then
         command cmake "$@"
     else
-        command cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 "$@"
+        command cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            "-DCMAKE_IGNORE_PREFIX_PATH=$CMAKE_IGNORED_PREFIXES" \
+            "-DPKG_CONFIG_EXECUTABLE=$(type -P pkg-config)" \
+            -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF "$@"
     fi
 }
 
@@ -488,21 +494,26 @@ build_done() {
     echo "$2" >"$PACKAGES/$1.done"
 }
 
+# The binaries may load nothing but macOS's own libraries and frameworks. Anything else - a
+# path under /opt/homebrew or /usr/local - is a library from outside the build that was
+# picked up instead of the one built here, and the binary would not run on a Mac without it.
 verify_binary_type() {
-    if ! command_exists "file"; then
-        return
+    echo ""
+    VERIFY_FAILED=false
+    for VERIFY_BINARY in "$WORKSPACE/bin/ffmpeg" "$WORKSPACE/bin/ffprobe"; do
+        echo "${VERIFY_BINARY##*/}: $(file -b "$VERIFY_BINARY")"
+        VERIFY_FOREIGN=$(otool -L "$VERIFY_BINARY" | tail -n +2 | awk '{print $1}' |
+            grep -v -E '^/(usr/lib|System/Library)/')
+        if [ -n "$VERIFY_FOREIGN" ]; then
+            echo "Error: ${VERIFY_BINARY##*/} loads libraries that are not part of macOS:" >&2
+            printf '%s\n' "$VERIFY_FOREIGN" | sed 's/^/  /' >&2
+            VERIFY_FAILED=true
+        fi
+    done
+    if $VERIFY_FAILED; then
+        exit 1
     fi
-
-    BINARY_TYPE=$(file "$WORKSPACE/bin/ffmpeg" | sed -n 's/^.*\:\ \(.*$\)/\1/p')
-    echo ""
-    echo "Built: ${BINARY_TYPE}"
-}
-
-cleanup() {
-    remove_dir "$PACKAGES"
-    remove_dir "$WORKSPACE"
-    echo "Cleanup done."
-    echo ""
+    echo "Both load only macOS's own libraries."
 }
 
 ##
@@ -588,7 +599,7 @@ on_exit() {
     fi
     # The bug-report hint is only for genuine failures of a supported build: an
     # interrupted run was stopped deliberately, an explicit --ffmpeg-version
-    # (snapshot, or a release outside FFMPEG_MAJOR_VERSION.x) is a combination the
+    # (a release outside FFMPEG_MAJOR_VERSION.x) is a combination the
     # pinned library versions were never tested against - 40-cli.sh already tells
     # those users to retry with the default version before reporting anything -
     # and SUPPRESS_FAILURE_REPORT covers an early exit whose cause 40-cli.sh

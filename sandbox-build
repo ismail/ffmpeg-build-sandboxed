@@ -9,8 +9,10 @@
 #   2. build   build-ffmpeg --build --offline ...      no network at all
 #
 # In both phases nothing outside the build directory and the per-user temporary and cache
-# directories (which clang and xcrun write to) is writable, and a few credential stores in
-# the home directory are unreadable (sandbox/fetch.sb, sandbox/build.sb).
+# directories (which clang and xcrun write to) is writable, and nothing can be started
+# outside the sandbox. Phase 1 cannot read a few credential stores in the home directory;
+# phase 2 cannot read anything in it except this package and the build directory
+# (sandbox/fetch.sb, sandbox/build.sb).
 #
 # Phase 1 runs only this repository's script, curl and git fetch: it resolves the FFmpeg
 # release and downloads and checksums every archive, and runs nothing from them.
@@ -46,9 +48,8 @@ usage() {
     echo "      --build-only       Run phase 2 only, from what an earlier phase 1 fetched."
     echo ""
     echo "Every other option goes to build-ffmpeg, in both phases, for example"
-    echo "--disable=NAME or --ffmpeg-version=VERSION. Phase 2"
-    echo "always gets --skip-install: installing writes outside the build directory, so the"
-    echo "binaries are left in workspace/bin/ for you to copy."
+    echo "--disable=NAME or --ffmpeg-version=VERSION. Nothing is installed: the binaries"
+    echo "are left in workspace/bin/ for you to copy."
     echo ""
     echo "FFmpeg's PGP signature is always checked: gpg and FFmpeg's release key"
     echo "($FFMPEG_SIGNING_KEY) in your keyring are required."
@@ -81,17 +82,8 @@ while (($# > 0)); do
     --build-only)
         RUN_FETCH=false
         ;;
-    --skip-install)
-        # Phase 2 gets it anyway.
-        ;;
     -b | --build | --offline)
         die "$1 is chosen by $PROGNAME for each phase. See --help."
-        ;;
-    --auto-install)
-        die "$1 would write outside the build directory, which the sandbox does not allow. Copy the binaries from workspace/bin/ instead."
-        ;;
-    -c | --cleanup)
-        die "$1 would delete what phase 1 fetched. Delete the build directory instead, or delete its workspace/ and packages/*.done to rebuild everything from the fetched sources."
         ;;
     --list-packages | --version)
         die "$1 is not a build. Run build-ffmpeg $1 directly."
@@ -151,21 +143,31 @@ case "$SCRIPT_DIR/" in
     ;;
 esac
 
-mkdir -p "$BUILD_DIR/tmp" || die "cannot create $BUILD_DIR/tmp"
+mkdir -p "$BUILD_DIR/tmp" "$BUILD_DIR/home" || die "cannot create $BUILD_DIR/tmp"
 
 run_sandboxed() {
     # run_sandboxed <profile> <command> [args...]
     # Runs the command in the build directory under one of the two profiles. TMPDIR
     # points into the build directory, so temporary files go where writes are allowed.
     # PYTHONDONTWRITEBYTECODE stops meson's Python from trying to write .pyc files next
-    # to its own modules, outside the build directory.
+    # to its own modules, outside the build directory. build.sb makes the home folder
+    # unreadable, so phase 2 gets an empty HOME in the build directory: tools that read
+    # dotfiles find none, instead of failing on them (git stops when ~/.gitconfig is
+    # unreadable). The XDG variables would point those tools back into the home folder.
     RUN_PROFILE="$SCRIPT_DIR/sandbox/$1"
+    RUN_HOME="$HOME"
+    RUN_UNSET=""
+    if [ "$1" = "build.sb" ]; then
+        RUN_HOME="$BUILD_DIR/home"
+        RUN_UNSET="-u XDG_CONFIG_HOME -u XDG_CACHE_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME"
+    fi
     shift
     (
         cd "$BUILD_DIR" || exit 1
-        TMPDIR="$BUILD_DIR/tmp" PYTHONDONTWRITEBYTECODE=1 \
+        # shellcheck disable=SC2086 # RUN_UNSET is a list of options
+        /usr/bin/env $RUN_UNSET HOME="$RUN_HOME" TMPDIR="$BUILD_DIR/tmp" PYTHONDONTWRITEBYTECODE=1 \
             /usr/bin/sandbox-exec -f "$RUN_PROFILE" \
-            -D BUILD_DIR="$BUILD_DIR" -D HOME_DIR="$HOME_DIR" "$@"
+            -D BUILD_DIR="$BUILD_DIR" -D HOME_DIR="$HOME_DIR" -D SCRIPT_DIR="$SCRIPT_DIR" "$@"
     )
 }
 
@@ -173,8 +175,9 @@ check_sandbox() {
     # check_sandbox <profile> <network: allowed|denied>
     # Confirms that the profile does what it says on this machine before anything runs
     # under it: a write inside the build directory works, one outside does not, nothing
-    # can be started outside the sandbox, and with "denied" the network is unreachable.
-    # Each check would also catch a profile that macOS refuses to load.
+    # can be started outside the sandbox, with "denied" the network is unreachable, and
+    # for build.sb a file in the home folder cannot be read. Each check would also catch
+    # a profile that macOS refuses to load.
     CHECK_PROBE="sandbox-probe.$$"
 
     rm -f "$BUILD_DIR/tmp/$CHECK_PROBE"
@@ -229,7 +232,19 @@ check_sandbox() {
         die "sandbox/$1 does not work here: code inside it can start a program outside it (accepted by:$CHECK_STARTED)."
     fi
 
-    echo "sandbox/$1: writes confined to $BUILD_DIR, nothing started outside it, network $2."
+    CHECK_HOME=""
+    if [ "$1" = "build.sb" ]; then
+        CHECK_READ="$HOME_DIR/.ffmpeg-$CHECK_PROBE-read"
+        echo x >"$CHECK_READ" || die "cannot write $CHECK_READ"
+        if run_sandboxed "$1" /bin/cat "$CHECK_READ" >/dev/null 2>&1; then
+            rm -f "$CHECK_READ"
+            die "sandbox/$1 does not work here: it let $CHECK_READ be read."
+        fi
+        rm -f "$CHECK_READ"
+        CHECK_HOME=", home folder unreadable"
+    fi
+
+    echo "sandbox/$1: writes confined to $BUILD_DIR, nothing started outside it, network $2$CHECK_HOME."
 }
 
 check_ffmpeg_signature() {
@@ -246,9 +261,6 @@ check_ffmpeg_signature() {
         die "phase 1 left no FFmpeg tarball in $BUILD_DIR/packages. Run it again."
     fi
 
-    if [ "$FFMPEG_VERSION" = "snapshot" ]; then
-        die "FFmpeg's PGP signature could not be checked: FFmpeg snapshots are not signed."
-    fi
     if [ ! -s "$FFMPEG_SIGNATURE" ]; then
         die "FFmpeg's PGP signature could not be checked: ffmpeg.org had no signature for $FFMPEG_ARCHIVE."
     fi
@@ -295,7 +307,7 @@ if $RUN_BUILD; then
     if $RUN_FETCH && [ -f "$BUILD_DIR/build.log" ]; then
         mv -f "$BUILD_DIR/build.log" "$BUILD_DIR/build-fetch.log"
     fi
-    if ! run_sandboxed build.sb /bin/bash "$SCRIPT_DIR/build-ffmpeg" --build --offline --skip-install "${BUILD_FFMPEG_ARGS[@]}"; then
+    if ! run_sandboxed build.sb /bin/bash "$SCRIPT_DIR/build-ffmpeg" --build --offline "${BUILD_FFMPEG_ARGS[@]}"; then
         die "phase 2 failed. The log is $BUILD_DIR/build.log."
     fi
     echo ""

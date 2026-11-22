@@ -97,18 +97,6 @@ build_x265() {
     CONFIGURE_OPTIONS+=("--enable-libx265")
 }
 
-build_vid_stab() {
-    if build "vid_stab" "${VER_VID_STAB[0]}"; then
-        download "https://github.com/georgmartius/vid.stab/archive/v$CURRENT_PACKAGE_VERSION.tar.gz" "vid.stab-$CURRENT_PACKAGE_VERSION.tar.gz"
-        execute cmake -DBUILD_SHARED_LIBS=OFF -DCMAKE_INSTALL_PREFIX="${WORKSPACE}" -DUSE_OMP=OFF -DENABLE_SHARED=off .
-        execute make -j "$MJOBS"
-        execute make install
-
-        build_done "vid_stab" "$CURRENT_PACKAGE_VERSION"
-    fi
-    CONFIGURE_OPTIONS+=("--enable-libvidstab")
-}
-
 build_zimg() {
     if build "zimg" "${VER_ZIMG[0]}"; then
         download "https://github.com/sekrit-twc/zimg/archive/refs/tags/release-$CURRENT_PACKAGE_VERSION.tar.gz" "zimg-$CURRENT_PACKAGE_VERSION.tar.gz" "zimg"

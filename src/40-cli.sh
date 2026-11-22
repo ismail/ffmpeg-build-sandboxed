@@ -15,19 +15,13 @@ usage() {
     echo "      --disable=NAME[,NAME...]   Do not build these libraries. Repeatable."
     echo "                                 --list-packages shows every name that can be disabled."
     echo "      --ffmpeg-version=VERSION   Build this FFmpeg release instead of the latest $FFMPEG_MAJOR_VERSION.x release."
-    echo "                                 VERSION is a release number (e.g. 9.0.2), \"latest\","
-    echo "                                 or \"snapshot\" for the current FFmpeg master."
+    echo "                                 VERSION is a release number, 9.1 or newer, or \"latest\"."
     echo "                                 Default: the latest $FFMPEG_MAJOR_VERSION.x release, looked up at"
     echo "                                 https://ffmpeg.org/releases/ at the start of every build."
     echo "                                 \"latest\" here is the newest release of any major version,"
     echo "                                 not just $FFMPEG_MAJOR_VERSION.x. No release is checksum-verified;"
     echo "                                 the library versions this script builds were chosen and"
     echo "                                 tested against $FFMPEG_MAJOR_VERSION.x."
-    echo "  -c, --cleanup                  Remove all working dirs"
-    echo "      --small                    Prioritize small size over speed and usability; don't build manpages"
-    echo "      --skip-install             Don't install the FFmpeg and FFprobe binaries to your system"
-    echo "      --auto-install             Install the FFmpeg and FFprobe binaries to your system"
-    echo "                                 Note: Without --skip-install or --auto-install the script will prompt you to install."
     echo ""
 }
 
@@ -104,9 +98,14 @@ while (($# > 0)); do
             echo "Latest FFmpeg release: $FFMPEG_VERSION_REQUEST"
         fi
 
-        if [ "$FFMPEG_VERSION_REQUEST" != "snapshot" ] &&
-            [[ ! "$FFMPEG_VERSION_REQUEST" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
-            echo "Error: --ffmpeg-version accepts a release number such as 9.0.2, \"latest\" or \"snapshot\", not \"$FFMPEG_VERSION_REQUEST\"."
+        if [[ ! "$FFMPEG_VERSION_REQUEST" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "Error: --ffmpeg-version accepts a release number such as 9.1.1 or \"latest\", not \"$FFMPEG_VERSION_REQUEST\"."
+            exit 1
+        fi
+        # The libcurl protocol and the xHE-AAC encoder are always built, and FFmpeg has
+        # both since 9.1.
+        if ! version_gte "$FFMPEG_VERSION_REQUEST" "9.1"; then
+            echo "Error: this script builds FFmpeg 9.1 or newer, not $FFMPEG_VERSION_REQUEST."
             exit 1
         fi
 
@@ -124,7 +123,7 @@ while (($# > 0)); do
         # a release it does not have is reported when download() looks for it.
         if ! $OFFLINE && ! curl -L --fail --silent --head -o /dev/null "$(ffmpeg_tarball_url "$FFMPEG_VERSION")"; then
             echo "Error: FFmpeg $FFMPEG_VERSION is not available at $(ffmpeg_tarball_url "$FFMPEG_VERSION")." >&2
-            echo "Check https://ffmpeg.org/releases/ for release numbers, or use \"snapshot\"." >&2
+            echo "Check https://ffmpeg.org/releases/ for release numbers." >&2
             exit 1
         fi
         shift
@@ -141,32 +140,6 @@ while (($# > 0)); do
         DISABLE_REQUESTS+=("${DISABLE_ARG_NAMES[@]}")
         shift
         ;;
-    -c | --cleanup)
-        cflag='-c'
-        shift
-        ;;
-    --small)
-        CONFIGURE_OPTIONS+=("--enable-small" "--disable-doc")
-        # shellcheck disable=SC2034 # read by the manpage install in 95-ffmpeg.sh
-        MANPAGES=0
-        shift
-        ;;
-    --skip-install)
-        SKIPINSTALL=yes
-        if [[ "$AUTOINSTALL" == "yes" ]]; then
-            echo "Error: The option --skip-install cannot be used with --auto-install"
-            exit 1
-        fi
-        shift
-        ;;
-    --auto-install)
-        AUTOINSTALL=yes
-        if [[ "$SKIPINSTALL" == "yes" ]]; then
-            echo "Error: The option --auto-install cannot be used with --skip-install"
-            exit 1
-        fi
-        shift
-        ;;
     *)
         echo "Unknown option: $1"
         usage
@@ -175,18 +148,9 @@ while (($# > 0)); do
     esac
 done
 
-# The cleanup is deferred until the whole command line has been parsed and
-# validated, so a typo cannot trigger destructive work.
-if [ -n "$cflag" ]; then
-    cleanup
-fi
-
 if [ -z "$bflag" ] && ! $LIST_PACKAGES; then
-    if [ -z "$cflag" ]; then
-        usage
-        exit 1
-    fi
-    exit 0
+    usage
+    exit 1
 fi
 
 # --list-packages is a query, so it stops here: nothing below is needed to
@@ -221,8 +185,8 @@ fi
 # No --ffmpeg-version override: resolve the latest release of the major version
 # this script supports, so a pinned FFMPEG_MAJOR_VERSION in 00-header.sh is all
 # that ever needs bumping across an entire release line. Done here rather than
-# earlier so it only runs for an actual build, never for --list-packages or a
-# --cleanup-only invocation. --offline cannot look anything up and builds the
+# earlier so it only runs for an actual build, never for --list-packages.
+# --offline cannot look anything up and builds the
 # release --fetch-only resolved and downloaded.
 if ! $FFMPEG_VERSION_EXPLICIT; then
     if $OFFLINE; then

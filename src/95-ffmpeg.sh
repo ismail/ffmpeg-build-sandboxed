@@ -40,11 +40,7 @@ CURRENT_PACKAGE_VERSION="$FFMPEG_VERSION"
 # ffmpeg_tarball_url in 30-helpers.sh builds the actual download URL from
 # FFMPEG_VERSION; the local filename here just needs to carry the version too,
 # so a cached tarball from a previous run is never mistaken for this one.
-if [ "$FFMPEG_VERSION" = "snapshot" ]; then
-    FFMPEG_ARCHIVE="FFmpeg-snapshot.tar.bz2"
-else
-    FFMPEG_ARCHIVE="FFmpeg-release-$FFMPEG_VERSION.tar.gz"
-fi
+FFMPEG_ARCHIVE="FFmpeg-release-$FFMPEG_VERSION.tar.gz"
 
 # The tarball has no checksum of its own (see VER_FFMPEG in 10-versions.sh), so
 # --fetch-only records the SHA-256 of what it downloaded, and any later run that finds
@@ -68,12 +64,12 @@ if $FETCH_ONLY; then
         fi
     fi
 
-    # Release tarballs are signed, the snapshot is not. Fetched but not checked here:
+    # The release tarball's signature. Fetched but not checked here:
     # sandbox-build checks it between the phases with gpg and the user's keyring, and
     # stops unless it is a good signature from FFmpeg's release key. One attempt rather
     # than download_with_retries, because a missing signature is an answer, not a hiccup.
     FFMPEG_SIGNATURE="$PACKAGES/$FFMPEG_ARCHIVE.asc"
-    if [ "$FFMPEG_VERSION" != "snapshot" ] && [ ! -s "$FFMPEG_SIGNATURE" ]; then
+    if [ ! -s "$FFMPEG_SIGNATURE" ]; then
         if ! curl -L --fail --silent -o "$FFMPEG_SIGNATURE" "$(ffmpeg_tarball_url "$FFMPEG_VERSION").asc"; then
             rm -f "$FFMPEG_SIGNATURE"
             echo "Note: ffmpeg.org has no PGP signature for this tarball."
@@ -95,24 +91,21 @@ fi
 
 download "$(ffmpeg_tarball_url "$FFMPEG_VERSION")" "$FFMPEG_ARCHIVE"
 
-# FFmpeg 9.1's configure autodetects libcurl. build_curl adds --enable-libcurl, which makes
-# a failed check an error; a build without it (--disable=curl) says --disable-libcurl, so
-# configure does not go looking. FFmpeg before 9.1 has neither option and stops on an
-# unknown one.
-if ffmpeg_at_least "9.1"; then
-    case " ${CONFIGURE_OPTIONS[*]} " in
-    *" --enable-libcurl "*) ;;
-    *) CONFIGURE_OPTIONS+=("--disable-libcurl") ;;
-    esac
-fi
+# FFmpeg's configure autodetects libcurl. build_curl adds --enable-libcurl, which makes a
+# failed check an error; a build without it (--disable=curl) says --disable-libcurl, so
+# configure does not go looking.
+case " ${CONFIGURE_OPTIONS[*]} " in
+*" --enable-libcurl "*) ;;
+*) CONFIGURE_OPTIONS+=("--disable-libcurl") ;;
+esac
 
 # No ffplay, which is the only part of FFmpeg that uses SDL, so SDL is not built.
 # --disable-sdl2 keeps configure from finding an SDL2 installed by Homebrew and linking it.
-# shellcheck disable=SC2086
-
+# No documentation either: nothing installs the man pages.
 execute ./configure "${CONFIGURE_OPTIONS[@]}" \
     --disable-ffplay \
     --disable-sdl2 \
+    --disable-doc \
     --disable-debug \
     --disable-shared \
     --enable-pthreads \
@@ -133,67 +126,13 @@ if [ -d "$CWD/.git.bak" ]; then
     mv "$CWD/.git.bak" "$CWD/.git"
 fi
 
-INSTALL_FOLDER="/usr/local"
-
 verify_binary_type
 
 echo ""
-echo "Building done. The following binaries can be found here:"
+echo "Building done. The binaries are:"
 echo "- ffmpeg: $WORKSPACE/bin/ffmpeg"
 echo "- ffprobe: $WORKSPACE/bin/ffprobe"
-echo ""
-
-INSTALL_NOW=0
-if [[ "$AUTOINSTALL" == "yes" ]]; then
-    INSTALL_NOW=1
-    echo "Automatically installing these binaries because the --auto-install option was used or AUTOINSTALL=yes was run."
-elif [[ ! "$SKIPINSTALL" == "yes" ]]; then
-    # The prompt defaults to yes, so an empty answer means "install". That makes a
-    # failed read dangerous rather than harmless: at EOF - a non-interactive shell,
-    # stdin from /dev/null or a pipe, CI, cron - read returns non-zero and leaves
-    # response empty, which matches the "" branch below and would overwrite the
-    # system binaries unattended. So only ask when there is a terminal to ask, and
-    # still guard the read itself in case it fails for another reason.
-    if [ -t 0 ]; then
-        read -r -p "Install these binaries to your $INSTALL_FOLDER folder? Existing binaries will be replaced. [Y/n] " response || response=n
-        case $response in
-        "" | [yY][eE][sS] | [yY])
-            INSTALL_NOW=1
-            ;;
-        esac
-    else
-        echo "Not installing these binaries: this is not an interactive shell, so the install prompt was skipped."
-        echo "Pass --auto-install (or set AUTOINSTALL=yes) to install without being asked."
-    fi
-else
-    echo "Skipping install of these binaries because the --skip-install option was used or SKIPINSTALL=yes was run."
-fi
-
-if [ "$INSTALL_NOW" = 1 ]; then
-    if command_exists "sudo" && [[ $INSTALL_FOLDER == /usr* ]]; then
-        SUDO=sudo
-    fi
-    if ! $SUDO cp "$WORKSPACE/bin/ffmpeg" "$INSTALL_FOLDER/bin/ffmpeg"; then
-        echo "Error: Failed to install ffmpeg to $INSTALL_FOLDER/bin/ffmpeg" >&2
-        exit 1
-    fi
-    if ! $SUDO cp "$WORKSPACE/bin/ffprobe" "$INSTALL_FOLDER/bin/ffprobe"; then
-        echo "Error: Failed to install ffprobe to $INSTALL_FOLDER/bin/ffprobe" >&2
-        exit 1
-    fi
-    # shellcheck disable=SC2086 # MANPAGES is an integer literal set in 20-globals.sh/40-cli.sh
-    if [ $MANPAGES = 1 ]; then
-        if [ -d "$WORKSPACE/share/man/man1" ] && compgen -G "$WORKSPACE/share/man/man1/ff*" >/dev/null; then
-            $SUDO mkdir -p "$INSTALL_FOLDER/share/man/man1"
-            if ! $SUDO cp "$WORKSPACE/share/man/man1"/ff* "$INSTALL_FOLDER/share/man/man1"; then
-                echo "Error: Failed to install the manpages to $INSTALL_FOLDER/share/man/man1" >&2
-                exit 1
-            fi
-        else
-            echo "No manpages were built, skipping their install."
-        fi
-    fi
-    echo "Done. FFmpeg is now installed to your system."
-fi
+echo "Nothing was installed. To install them:"
+echo "  sudo cp \"$WORKSPACE\"/bin/{ffmpeg,ffprobe} /usr/local/bin/"
 
 exit 0

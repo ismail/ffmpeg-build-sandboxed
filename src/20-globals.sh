@@ -72,8 +72,6 @@ OFFLINE=false
 # its archive, and the options it was run with.
 # shellcheck disable=SC2034 # $FETCH_STATE_FILE is read by later fragments
 FETCH_STATE_FILE="$PACKAGES/fetch-only.state"
-# shellcheck disable=SC2034 # $MANPAGES is read by later fragments
-MANPAGES=1
 # shellcheck disable=SC2034 # $CURRENT_PACKAGE_NAME is read by later fragments
 CURRENT_PACKAGE_NAME=""
 # shellcheck disable=SC2034 # $CURRENT_PACKAGE_VERSION is read by later fragments
@@ -133,13 +131,6 @@ version_gte() {
     done
 
     return 0 # Versions are equal or unknown
-}
-
-# True when the FFmpeg being built is release $1 or newer. The snapshot is current master,
-# which has everything a release has. Only meaningful once 40-cli.sh has resolved
-# FFMPEG_VERSION, which it does before any package is built or fetched.
-ffmpeg_at_least() {
-    [ "$FFMPEG_VERSION" = "snapshot" ] || version_gte "$FFMPEG_VERSION" "$1"
 }
 
 # An executable on PATH. type -P skips shell functions, such as the cmake wrapper in

@@ -21,17 +21,13 @@ PACKAGE_BUILD_ORDER=(
     svtav1
     x264
     x265
-    vid_stab
     zimg
     libvmaf
 
     ## audio library
     lame
     opus
-    libogg
-    libvorbis
     fdk_aac
-    soxr
     libmysofa
     rubberband
     chromaprint
@@ -89,15 +85,15 @@ disable_expand_group() {
 # Packages that fail to configure when the named one is missing, so that
 # disabling a dependency takes its dependents with it instead of failing an hour
 # later. Only relationships that are explicit in the build blocks above are
-# listed: libvorbis needs libogg, libass passes --enable-fontconfig and
-# --enable-libunibreak, fontconfig needs freetype, libjxl is built with
-# JPEGXL_ENABLE_SKCMS=OFF so it uses lcms2, and curl passes --with-nghttp2,
-# --with-nghttp3 and --with-ngtcp2.
+# listed: libbluray needs libudfread, libass passes --enable-fontconfig and
+# --enable-libunibreak, harfbuzz and fontconfig need freetype, fontconfig is
+# configured with --enable-libxml2, libjxl is built with JPEGXL_ENABLE_SKCMS=OFF
+# so it uses lcms2, and curl passes --with-nghttp2, --with-nghttp3 and
+# --with-ngtcp2.
 # This is not a general dependency solver: a package with an
 # undeclared dependency on another can still be disabled into a broken build.
 disable_dependents_of() {
     case $1 in
-    libogg) echo "libvorbis" ;;
     libudfread) echo "libbluray" ;;
     freetype2) echo "harfbuzz fontconfig libass" ;;
     libxml2) echo "fontconfig" ;;

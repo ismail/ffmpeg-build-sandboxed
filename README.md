@@ -21,14 +21,18 @@ original are not.
   removed, and so are `--full-static`, `--update` and the check for new releases of the original.
 * The build tools come from Homebrew instead of being compiled from source: pkg-config (pkgconf),
   cmake, meson, ninja, autoconf, automake and libtool. nasm, yasm, m4, gettext and gperf are not
-  needed on Apple Silicon. pkg-config is restricted to the build's own libraries.
+  needed on Apple Silicon. pkg-config and cmake are kept from finding libraries installed by
+  Homebrew, and the build fails if `ffmpeg` or `ffprobe` loads any library that is not part of
+  macOS.
 * OpenSSL is the only TLS library; GnuTLS and `--tls` are removed.
 * Libraries removed: openh264, rav1e, aom, vvenc, libvpx, xvidcore, twolame, opencore-amr, libtheora,
-  openjpeg, openal, libopenmpt, libgme, libsnappy, libssh, libsrt, libzmq, zvbi, frei0r, LADSPA,
-  LV2, VapourSynth, AviSynth, Vulkan and libplacebo. FFmpeg's own encoders and decoders cover
+  libvorbis, libogg, soxr, vid.stab, openjpeg, openal, libopenmpt, libgme, libsnappy, libssh,
+  libsrt, libzmq, zvbi, frei0r, LADSPA, LV2, VapourSynth, AviSynth, Vulkan and libplacebo. FFmpeg's own encoders and decoders cover
   most of them; see [Supported codecs and libraries](#supported-codecs-and-libraries) for what is
   built.
-* xHE-AAC encoding with FFmpeg 9.1 and fdk-aac 3.0, and whisper.cpp always built with Metal.
+* FFmpeg 9.1 or newer only; snapshots, `--cleanup`, `--small` and installing from the script
+  are removed.
+* xHE-AAC encoding with fdk-aac 3.0, and whisper.cpp always built with Metal.
 * libjxl's highway and brotli fetched in phase 1 instead of by its `deps.sh` during the build.
 * libcurl with HTTP/2 and HTTP/3, for FFmpeg 9.1's `libcurl` protocol.
 * Parallel `make` for the packages that ran it single-threaded.
@@ -81,18 +85,22 @@ $ ./sandbox-build
    and it has no network access at all.
 
 In both phases nothing outside the build directory is writable, except the per-user temporary
-and cache directories under `/private/var/folders` that clang and xcrun write to, and `~/.ssh`, `~/.gnupg`,
-`~/.aws`, `~/.config/gh`, `~/.netrc` and `~/Library/Keychains` are unreadable. The profiles
+and cache directories under `/private/var/folders` that clang and xcrun write to. In the build
+phase no file in your home folder can be read except this package and the build directory, and
+`HOME` points to an empty `home/` in the build directory; the fetch phase cannot read `~/.ssh`,
+`~/.gnupg`, `~/.aws`, `~/.config/gh`, `~/.netrc` and `~/Library/Keychains`. A build tool installed
+inside your home folder (with `pip install --user`, say) cannot run in the build phase, so use
+Homebrew's. The profiles
 are [sandbox/fetch.sb](sandbox/fetch.sb) and [sandbox/build.sb](sandbox/build.sb). They also
 refuse to have a program started through LaunchServices (`open`), Apple Events or launchd,
 because macOS would run it outside the sandbox. Before each phase, `sandbox-build` checks
 that the profile actually confines writes, that `open` and `launchctl submit` fail inside it,
-and, for the build, that the network is blocked.
+and, for the build, that the network is blocked and a file in your home folder cannot be read.
 
 Between the phases it checks FFmpeg's PGP signature with `gpg` and your keyring, and stops
 unless it is a good signature from the FFmpeg release key
-`FCF986EA15E6E293A5644F10B4322F04D67658D8`. So `gpg` and that key are required, and snapshots,
-which are unsigned, cannot be built this way. Phase 2 then builds exactly the tarball fetched in
+`FCF986EA15E6E293A5644F10B4322F04D67658D8`. So `gpg` and that key are required. Phase 2 then
+builds exactly the tarball fetched in
 phase 1: its SHA-256 is recorded then and checked again.
 
 Options other than `--dir=PATH`, `--fetch-only` and `--build-only` go to `build-ffmpeg` in
@@ -155,7 +163,7 @@ nothing it downloads.
 ### Without the sandbox
 
 `./build-ffmpeg --build` runs the same build in one go, with network access, the way the
-original script does. It asks before installing the binaries into `/usr/local/bin`.
+original script does. It does not install anything either.
 
 Hardware acceleration comes from [Video Toolbox](#video-toolbox).
 
@@ -179,19 +187,13 @@ Options:
       --disable=NAME[,NAME...]   Do not build these libraries. Repeatable.
                                  --list-packages shows every name that can be disabled.
       --ffmpeg-version=VERSION   Build this FFmpeg release instead of the latest 9.x release.
-                                 VERSION is a release number (e.g. 9.0.2), "latest",
-                                 or "snapshot" for the current FFmpeg master.
+                                 VERSION is a release number, 9.1 or newer, or "latest".
                                  Default: the latest 9.x release, looked up at
                                  https://ffmpeg.org/releases/ at the start of every build.
                                  "latest" here is the newest release of any major version,
                                  not just 9.x. No release is checksum-verified;
                                  the library versions this script builds were chosen and
                                  tested against 9.x.
-  -c, --cleanup                  Remove all working dirs
-      --small                    Prioritize small size over speed and usability; don't build manpages
-      --skip-install             Don't install the FFmpeg and FFprobe binaries to your system
-      --auto-install             Install the FFmpeg and FFprobe binaries to your system
-                                 Note: Without --skip-install or --auto-install the script will prompt you to install.
 ```
 
 There is no option to rebuild dependencies: a package whose pinned version changed is
@@ -202,32 +204,30 @@ rebuilt automatically on the next build.
 The script tracks a major FFmpeg release line rather than one pinned release: it currently
 supports 9.x, set as `FFMPEG_MAJOR_VERSION` in `src/00-header.sh`. Every build starts by
 looking up the highest 9.x release listed at <https://ffmpeg.org/releases/> and building
-that, so a `9.0.3` released after this script's last update is picked up automatically,
+that, so a `9.1.2` released after this script's last update is picked up automatically,
 with no script change needed. The version it found is printed before the build starts:
 
 ```
 Looking up the latest FFmpeg 9.x release on https://ffmpeg.org/releases/ ...
-Building FFmpeg 9.0.2, the latest 9.x release.
+Building FFmpeg 9.1.1, the latest 9.x release.
 ```
 
 `--ffmpeg-version` overrides that lookup:
 
 ```bash
 ./build-ffmpeg --build --ffmpeg-version=latest   # newest release on ffmpeg.org, any major version
-./build-ffmpeg --build --ffmpeg-version=8.1.2    # a specific release
-./build-ffmpeg --build --ffmpeg-version=snapshot # current FFmpeg master
+./build-ffmpeg --build --ffmpeg-version=9.1      # a specific release, 9.1 or newer
 ```
 
 `latest` here is unrestricted - it takes the highest version listed at
 <https://ffmpeg.org/releases/> regardless of major version, unlike the default which stays
-on 9.x. `snapshot` downloads the current nightly archive of FFmpeg's master branch from
-<https://ffmpeg.org/releases/ffmpeg-snapshot.tar.bz2>. The GitHub mirror is not consulted
-for any of this: it publishes no GitHub releases, so there is nothing there to ask for.
+on 9.x. Releases before 9.1 are refused: the libcurl protocol and the xHE-AAC encoder,
+which are always built, first appeared in 9.1.
 
 No FFmpeg release is checksum-verified, pinned default or explicit override alike -
 `src/10-versions.sh` carries no checksum for it, since there is no longer one fixed tarball
 to describe. The library versions this script pins were picked and tested against 9.x, so
-an explicit override to a different major version, or to `snapshot`, may not configure or
+an explicit override to a different major version may not configure or
 compile; the script says so before it starts, and a build that fails this way is worth
 retrying without `--ffmpeg-version` before reporting it. A release version that does not
 exist is rejected up front rather than an hour later, when the FFmpeg download happens.
@@ -250,7 +250,7 @@ these is never what anyone means:
 | `curl` | nghttp2, nghttp3, ngtcp2, curl |
 
 Disabling a package also disables the ones that cannot build without it, and says so — for
-example `--disable=libogg` takes libvorbis with it. That table only covers dependencies the
+example `--disable=freetype2` takes harfbuzz, fontconfig and libass with it. That table only covers dependencies the
 build blocks state explicitly; it is not a general solver, so it is still possible to disable
 something another package quietly needs.
 
@@ -263,8 +263,7 @@ Names are validated before anything is built, so a typo costs a second rather th
 
 FFmpeg 9.1 added a `libcurl` protocol, an alternative to FFmpeg's own `http` protocol, which
 speaks HTTP/1.1 only. The script builds libcurl with HTTP/2 (nghttp2) and HTTP/3 over QUIC
-(ngtcp2 and nghttp3), statically and against the same OpenSSL as the rest of the build. With
-an FFmpeg older than 9.1 none of this is built.
+(ngtcp2 and nghttp3), statically and against the same OpenSSL as the rest of the build.
 
 FFmpeg's `http` protocol stays the default. Use libcurl for one URL with a `libcurl:` prefix,
 or for every `http://` and `https://` URL with `-prefer_libcurl 1`:
@@ -290,7 +289,6 @@ Environment variables:
 
 | Variable | Effect |
 | --- | --- |
-| `SKIPINSTALL=yes` | do not prompt for installing the binaries after the build |
 | `NUMJOBS=n` | number of parallel jobs (default: all CPU cores) |
 
 ## Speech recognition (whisper.cpp)
@@ -347,11 +345,9 @@ Always available, nothing to install:
 * `libdav1d`: AV1 decoder from the VideoLAN and FFmpeg communities
 * VP8 and VP9 are decoded by FFmpeg's own decoders. There is no VP8 or VP9 encoder; SVT-AV1
   encodes WebM.
-* `fdk_aac`: Fraunhofer FDK AAC Codec, and with FFmpeg 9.1 or newer also its xHE-AAC encoder
-  (`libfdk_xhe_aac`)
+* `fdk_aac`: Fraunhofer FDK AAC Codec, and its xHE-AAC encoder (`libfdk_xhe_aac`)
 * `mp3`: MPEG-1 or MPEG-2 Audio Layer III (LAME)
 * `opus`: Lossy audio coding format
-* `ogg` and `vorbis`: Free, open container format and lossy audio compression format
 * `webp`: Image format both lossless and lossy
 * `libjxl`: JPEG XL image format
 * `lcms2`: ICC profile support in the image decoders and the `iccdetect` and `iccgen` filters
@@ -359,12 +355,10 @@ Always available, nothing to install:
 * `libmysofa`: SOFA HRTF reader for the `sofalizer` filter (binaural rendering)
 * `rubberband`: Time stretching and pitch shifting for the `rubberband` filter
 * `chromaprint`: Audio fingerprinting for the `chromaprint` muxer
-* `libsoxr`: SoX Resampler Library
 * `libzimg`: Scaling and colorspace conversion for the `zscale` filter
-* `vid.stab`: Video stabilization for the `vidstabdetect` and `vidstabtransform` filters
 * `libbluray`: The `bluray:` protocol, for reading Blu-ray playlists
 * `openssl`: TLS for the `https` and `tls` protocols
-* `libcurl`: The `libcurl` protocol (FFmpeg 9.1 or newer), HTTP and HTTPS with HTTP/2 and HTTP/3, see [HTTP/2 and HTTP/3](#http2-and-http3-libcurl)
+* `libcurl`: The `libcurl` protocol, HTTP and HTTPS with HTTP/2 and HTTP/3, see [HTTP/2 and HTTP/3](#http2-and-http3-libcurl)
 * `libass`: Subtitle renderer for the `subtitles` and `ass` filters, so SRT and ASS subtitles can be burned into video.
   Built together with `fribidi` (bidirectional text), `harfbuzz` (text shaping), `libunibreak` (Unicode line
   breaking for CJK and Thai) and `fontconfig` (font lookup by name). The latter three also make `drawtext`
