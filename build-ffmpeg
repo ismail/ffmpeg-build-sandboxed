@@ -34,9 +34,7 @@ while [ -L "$SCRIPT_SOURCE" ] && [ "$SCRIPT_LINK_HOPS" -lt 16 ]; do
     SCRIPT_LINK_HOPS=$((SCRIPT_LINK_HOPS + 1))
 done
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$SCRIPT_SOURCE")" && pwd)
-# Exported so the fragments see it too - do_update() in src/30-helpers.sh
-# replaces exactly this tree, and it is the only thing in the script that cares
-# where the script itself lives rather than where it was invoked.
+# Exported so the fragments see it too.
 export SCRIPT_DIR
 unset SCRIPT_SOURCE SCRIPT_LINK_HOPS
 
@@ -66,8 +64,7 @@ fragment_failed() {
     echo "" >&2
     echo "The src/ tree is incomplete. A partial tree builds an FFmpeg that is" >&2
     echo "silently missing the packages of the fragments that did not load." >&2
-    echo "Get the whole tree again:" >&2
-    echo "  git clone https://github.com/markus-perl/ffmpeg-build-script.git" >&2
+    echo "Extract the whole package again." >&2
     exit 1
 }
 

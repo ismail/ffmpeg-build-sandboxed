@@ -6,10 +6,9 @@
 build_libpng() {
     if build "libpng" "${VER_LIBPNG[0]}"; then
         download "https://sourceforge.net/projects/libpng/files/libpng16/$CURRENT_PACKAGE_VERSION/libpng-$CURRENT_PACKAGE_VERSION.tar.gz" "libpng-$CURRENT_PACKAGE_VERSION.tar.gz"
-        export LDFLAGS="${LDFLAGS}"
+        # Passed to configure rather than exported, so they do not reach later packages.
         # shellcheck disable=SC2153 # CFLAGS, not a typo for CPPFLAGS; it is set in 20-globals.sh
-        export CPPFLAGS="${CFLAGS}"
-        execute ./configure --prefix="${WORKSPACE}" --disable-shared --enable-static
+        execute ./configure --prefix="${WORKSPACE}" --disable-shared --enable-static LDFLAGS="${LDFLAGS}" CPPFLAGS="${CFLAGS}"
         execute make -j "$MJOBS"
         execute make install
         build_done "libpng" "$CURRENT_PACKAGE_VERSION"
@@ -71,8 +70,6 @@ build_libjxl() {
 
 build_libwebp() {
     if build "libwebp" "${VER_LIBWEBP[0]}"; then
-        # build_libpng exported CPPFLAGS for its own configure. Cleared so it goes no further.
-        CPPFLAGS=
         download "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-$CURRENT_PACKAGE_VERSION.tar.gz" "libwebp-$CURRENT_PACKAGE_VERSION.tar.gz"
         make_dir build
         cd build || exit

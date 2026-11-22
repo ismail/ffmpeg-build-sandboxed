@@ -30,12 +30,8 @@ build_fribidi() {
     CONFIGURE_OPTIONS+=("--enable-libfribidi")
 }
 
-# harfbuzz dropped autotools, but it still ships a CMakeLists.txt next to its meson build, and
-# cmake is built into the workspace unconditionally. That matters because harfbuzz is not
-# optional: libass 0.17.5 requires it through PKG_CHECK_MODULES with no way to opt out
-# (configure.ac:107), so skipping harfbuzz when meson was missing killed the whole build in
-# libass configure instead of just losing complex-script shaping - see issue #268, a plain
-# macOS box without Homebrew.
+# harfbuzz dropped autotools and is built with its CMakeLists.txt. libass 0.17.5 requires it
+# through PKG_CHECK_MODULES with no way to opt out (configure.ac:107).
 build_harfbuzz() {
     if build "harfbuzz" "${VER_HARFBUZZ[0]}"; then
         download "https://github.com/harfbuzz/harfbuzz/releases/download/$CURRENT_PACKAGE_VERSION/harfbuzz-$CURRENT_PACKAGE_VERSION.tar.xz"

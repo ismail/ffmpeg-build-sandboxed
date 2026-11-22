@@ -8,8 +8,9 @@
 #   1. fetch   build-ffmpeg --fetch-only               network allowed
 #   2. build   build-ffmpeg --build --offline ...      no network at all
 #
-# In both phases nothing outside the build directory is writable, and a few credential
-# stores in the home directory are unreadable (sandbox/fetch.sb, sandbox/build.sb).
+# In both phases nothing outside the build directory and the per-user temporary and cache
+# directories (which clang and xcrun write to) is writable, and a few credential stores in
+# the home directory are unreadable (sandbox/fetch.sb, sandbox/build.sb).
 #
 # Phase 1 runs only this repository's script, curl and git fetch: it resolves the FFmpeg
 # release and downloads and checksums every archive, and runs nothing from them.
@@ -34,8 +35,8 @@ usage() {
     echo "Usage: $PROGNAME [OPTIONS] [build-ffmpeg OPTIONS]"
     echo ""
     echo "Builds FFmpeg with build-ffmpeg in two sandboxed phases: downloading with network"
-    echo "access, then building without it. In both, nothing outside the build directory is"
-    echo "writable. macOS only."
+    echo "access, then building without it. In both, nothing outside the build directory and"
+    echo "the per-user temporary and cache directories is writable. macOS only."
     echo ""
     echo "Options:"
     echo "  -h, --help             Display this help"
@@ -92,7 +93,7 @@ while (($# > 0)); do
     -c | --cleanup)
         die "$1 would delete what phase 1 fetched. Delete the build directory instead, or delete its workspace/ and packages/*.done to rebuild everything from the fetched sources."
         ;;
-    --update | --list-packages | --version)
+    --list-packages | --version)
         die "$1 is not a build. Run build-ffmpeg $1 directly."
         ;;
     *)

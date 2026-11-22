@@ -80,7 +80,8 @@ $ ./sandbox-build
    everything. This is the phase that runs third-party configure scripts and build systems,
    and it has no network access at all.
 
-In both phases nothing outside the build directory is writable, and `~/.ssh`, `~/.gnupg`,
+In both phases nothing outside the build directory is writable, except the per-user temporary
+and cache directories under `/private/var/folders` that clang and xcrun write to, and `~/.ssh`, `~/.gnupg`,
 `~/.aws`, `~/.config/gh`, `~/.netrc` and `~/Library/Keychains` are unreadable. The profiles
 are [sandbox/fetch.sb](sandbox/fetch.sb) and [sandbox/build.sb](sandbox/build.sb). Before
 each phase, `sandbox-build` checks that the profile actually confines writes (and, for the

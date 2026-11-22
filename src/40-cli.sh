@@ -84,12 +84,17 @@ while (($# > 0)); do
     --ffmpeg-version=*)
         FFMPEG_VERSION_EXPLICIT=true
         FFMPEG_VERSION_REQUEST="${1#*=}"
-        if [ "$FFMPEG_VERSION_REQUEST" = "latest" ]; then
-            if $OFFLINE; then
-                echo "Error: --ffmpeg-version=latest has to ask ffmpeg.org, which --offline rules out."
-                echo "Leave --ffmpeg-version out to build the release that --fetch-only resolved."
+        if [ "$FFMPEG_VERSION_REQUEST" = "latest" ] && $OFFLINE; then
+            # --offline cannot ask ffmpeg.org. --fetch-only, run with the same option, looked
+            # it up and recorded the release it fetched.
+            if ! FFMPEG_VERSION_REQUEST=$(fetch_state_value ffmpeg_version); then
+                echo "Error: $FETCH_STATE_FILE does not say which FFmpeg release to build." >&2
+                echo "Run $PROGNAME --fetch-only first, with the same options as this build." >&2
+                # shellcheck disable=SC2034 # read by on_exit() in 30-helpers.sh
+                SUPPRESS_FAILURE_REPORT=true
                 exit 1
             fi
+        elif [ "$FFMPEG_VERSION_REQUEST" = "latest" ]; then
             echo "Looking up the latest FFmpeg release on https://ffmpeg.org/releases/ ..."
             if ! FFMPEG_VERSION_REQUEST=$(latest_ffmpeg_version); then
                 echo "Error: could not determine the latest FFmpeg release from https://ffmpeg.org/releases/." >&2
@@ -294,7 +299,11 @@ mkdir -p "$PACKAGES"
 # to be built first creating them.
 mkdir -p "$WORKSPACE" "$WORKSPACE"/lib/pkgconfig "$WORKSPACE"/include "$WORKSPACE"/bin
 
-export PATH="${WORKSPACE}/bin:$PATH"
+# Not under --fetch-only: phase 2 of sandbox-build writes workspace/bin, and phase 1, which
+# has network access, would then run whatever curl, git or shasum it left there.
+if ! $FETCH_ONLY; then
+    export PATH="${WORKSPACE}/bin:$PATH"
+fi
 
 # pkg-config (Homebrew's pkgconf) sees only what is built here. PKG_CONFIG_LIBDIR
 # replaces its default search path, which would also find Homebrew's .pc files, and

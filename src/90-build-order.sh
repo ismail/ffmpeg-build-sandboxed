@@ -99,7 +99,8 @@ disable_dependents_of() {
     case $1 in
     libogg) echo "libvorbis" ;;
     libudfread) echo "libbluray" ;;
-    freetype2) echo "fontconfig libass" ;;
+    freetype2) echo "harfbuzz fontconfig libass" ;;
+    libxml2) echo "fontconfig" ;;
     fontconfig | libunibreak | fribidi | harfbuzz) echo "libass" ;;
     lcms2) echo "libjxl" ;;
     nghttp2 | nghttp3 | ngtcp2) echo "curl" ;;

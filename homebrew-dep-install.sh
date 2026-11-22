@@ -28,10 +28,12 @@ if ! xcode-select -p >/dev/null 2>&1; then
     exit 1
 fi
 
+BREW_NOT_ON_PATH=false
 if ! command -v brew >/dev/null 2>&1; then
     # A Homebrew that is installed but not on PATH yet, as right after its installer.
     if [ -x /opt/homebrew/bin/brew ]; then
         eval "$(/opt/homebrew/bin/brew shellenv)"
+        BREW_NOT_ON_PATH=true
     else
         die "Homebrew is not installed. Install it from https://brew.sh and run this again."
     fi
@@ -65,4 +67,12 @@ else
 fi
 
 echo ""
-echo "Done. Build with: ./sandbox-build"
+if $BREW_NOT_ON_PATH; then
+    # The eval above changed this script's PATH only. Without Homebrew on PATH, build-ffmpeg
+    # finds neither gpg nor the build tools.
+    echo "Done, but Homebrew is not on your PATH, which the build needs. Add it with"
+    echo "  echo 'eval \"\$(/opt/homebrew/bin/brew shellenv)\"' >> ~/.zprofile"
+    echo "then open a new terminal and build with: ./sandbox-build"
+else
+    echo "Done. Build with: ./sandbox-build"
+fi

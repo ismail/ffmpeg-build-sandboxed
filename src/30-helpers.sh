@@ -303,8 +303,8 @@ download() {
     # --fetch-only ends every package here: the archive is in $PACKAGES and verified, and
     # nothing in it has been extracted or run. fetch_package() runs build_<package> in a
     # subshell, so this exit ends that one package rather than the script. A package that
-    # needs more files than its archive fetches them with fetch_extra before calling
-    # download(), since nothing after this point runs under --fetch-only.
+    # needs more files than its archive fetches them before calling download(), since
+    # nothing after this point runs under --fetch-only.
     if $FETCH_ONLY; then
         exit 0
     fi
@@ -348,43 +348,13 @@ offline_missing() {
     exit 1
 }
 
-fetch_extra() {
-    # fetch_extra <url> <file-in-packages> <expected-sha256>
-    # A file a package needs besides its archive: a patch, a vendored git submodule.
-    # download() cannot fetch these, because it looks up the checksum by package name.
-    # They are kept in $PACKAGES like the archives, so --fetch-only can fetch them and
-    # --offline finds them. Callers fetch their extras *before* their download() call:
-    # under --fetch-only that call ends the package.
-    FETCH_EXTRA_PATH="$PACKAGES/$2"
-
-    if [ -s "$FETCH_EXTRA_PATH" ]; then
-        if verify_checksum "$FETCH_EXTRA_PATH" "$3"; then
-            return 0
-        fi
-        echo "The cached file $FETCH_EXTRA_PATH is corrupt or does not match the pinned version." >&2
-        echo "Delete it and run the build again to download it anew." >&2
-        exit 1
-    fi
-
-    if $OFFLINE; then
-        offline_missing "$FETCH_EXTRA_PATH" "$1"
-    fi
-
-    echo "Downloading $1 as $2"
-    if ! download_with_retries "$1" "$FETCH_EXTRA_PATH" "$3"; then
-        echo "Failed to download $1" >&2
-        exit 1
-    fi
-    echo "... Done"
-}
-
 fetch_git_commit() {
     # fetch_git_commit <repository-url> <commit> <file-in-packages>
     # For a dependency that upstream pins by commit rather than by release: fetch exactly
     # that commit with git, which checks every object it receives against the commit hash,
     # and pack its tree into a tarball in $PACKAGES. The tarball is then cached like every
-    # download, so --offline finds it. As with fetch_extra, callers fetch before their
-    # download() call, because under --fetch-only that call ends the package.
+    # download, so --offline finds it. Callers fetch before their download() call,
+    # because under --fetch-only that call ends the package.
     FETCH_GIT_PATH="$PACKAGES/$3"
     if [ -s "$FETCH_GIT_PATH" ]; then
         return 0
