@@ -12,8 +12,6 @@
 PACKAGE_BUILD_ORDER=(
     ## compression and TLS
     zlib
-    xz
-    bzip2
     openssl
 
     ## video library
@@ -32,7 +30,7 @@ PACKAGE_BUILD_ORDER=(
 # below, which other packages and FFmpeg itself link. Inverting the list this way -
 # protect a few, allow the rest - means a package added later is disableable without
 # anyone remembering to register it.
-DISABLE_PROTECTED=" zlib xz bzip2 openssl "
+DISABLE_PROTECTED=" zlib openssl "
 
 # --list-packages. Derives the version and checksum through the same helper
 # download() uses, so a package whose VER_ array name has drifted out of sync

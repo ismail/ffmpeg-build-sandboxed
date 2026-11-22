@@ -24,7 +24,7 @@ original are not.
   Homebrew, and the build fails if `ffmpeg` or `ffprobe` loads any library that is not part of
   macOS.
 * OpenSSL is the only TLS library; GnuTLS and `--tls` are removed.
-* Only x264, x265, LAME and fdk-aac are built, with zlib, xz, bzip2 and OpenSSL; every other
+* Only x264, x265, LAME and fdk-aac are built, with zlib and OpenSSL; every other
   library of the original is removed. The build is for MP4 and MKV with H.264 or H.265 video and
   AAC or MP3 audio; FFmpeg's own decoders still read most other formats. See
   [Supported codecs and libraries](#supported-codecs-and-libraries) for what that leaves out.
@@ -232,7 +232,7 @@ exist is rejected up front rather than an hour later, when the FFmpeg download h
 ./build-ffmpeg --build --disable=fdk_aac
 ```
 
-zlib, xz, bzip2 and OpenSSL cannot be disabled — they are marked `always built` in
+zlib and OpenSSL cannot be disabled — they are marked `always built` in
 `--list-packages`.
 
 Names are validated before anything is built, so a typo costs a second rather than an hour.
@@ -266,7 +266,7 @@ Always available, nothing to install:
 * `fdk_aac`: Fraunhofer FDK AAC Codec, and its xHE-AAC encoder (`libfdk_xhe_aac`)
 * `mp3`: MPEG-1 or MPEG-2 Audio Layer III (LAME)
 * `openssl`: TLS for the `https` and `tls` protocols
-* `zlib`, `xz` and `bzip2`: compression libraries that several formats and protocols use
+* `zlib`: compression for PNG, compressed MOV/MP4 headers, Matroska tracks and HTTP
 
 Everything else comes from FFmpeg itself. Among what that does not cover:
 
@@ -277,5 +277,7 @@ Everything else comes from FFmpeg itself. Among what that does not cover:
   muxed.
 * No DASH (`.mpd`) or IMF input, and no Blu-ray input.
 * No WebP encoding, and no JPEG XL.
+* No bzip2-compressed Matroska tracks and no LZMA-compressed TIFF: bzlib and lzma are
+  disabled, so FFmpeg does not link the copies macOS or Homebrew provide.
 
 ---

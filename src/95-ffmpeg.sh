@@ -91,8 +91,10 @@ fi
 
 download "$(ffmpeg_tarball_url "$FFMPEG_VERSION")" "$FFMPEG_ARCHIVE"
 
-# FFmpeg's configure autodetects libcurl, which is not built here.
-CONFIGURE_OPTIONS+=("--disable-libcurl")
+# FFmpeg's configure autodetects these, and none is built here. Disabled so that it does not
+# link a copy from macOS or Homebrew instead: bzlib is only for bzip2-compressed Matroska
+# tracks, lzma only for LZMA-compressed TIFF.
+CONFIGURE_OPTIONS+=("--disable-libcurl" "--disable-lzma" "--disable-bzlib")
 
 # No ffplay, which is the only part of FFmpeg that uses SDL, so SDL is not built.
 # --disable-sdl2 keeps configure from finding an SDL2 installed by Homebrew and linking it.
