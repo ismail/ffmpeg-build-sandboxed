@@ -386,16 +386,7 @@ fetch_state_value() {
     printf '%s' "${FETCH_STATE_LINE#*=}"
 }
 
-print_flags() {
-    echo "Flags: CFLAGS \"$CFLAGS\", CXXFLAGS \"$CXXFLAGS\", LDFLAGS \"$LDFLAGS\""
-}
-
 execute() {
-
-    if [[ "$1" == *configure* ]]; then
-        print_flags
-    fi
-
     echo "$ $*"
 
     OUTPUT=$("$@" 2>&1)

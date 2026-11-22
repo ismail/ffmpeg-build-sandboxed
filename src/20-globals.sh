@@ -33,6 +33,14 @@ if ! { printf '#!/bin/sh\nexit 0\n' >"$_tmp_probe" && chmod +x "$_tmp_probe" && 
 fi
 rm -f "$_tmp_probe"
 unset _tmp_probe
+# Every package builds with the flags its own build system chooses. Compiler settings
+# exported by the calling shell - a CFLAGS or LDFLAGS from ~/.zshrc, a CC pointing at
+# Homebrew's gcc, a CPATH or LIBRARY_PATH that adds Homebrew's headers and libraries - would
+# otherwise reach every one of them.
+unset CC CXX CPP CFLAGS CXXFLAGS CPPFLAGS OBJCFLAGS LDFLAGS LIBS \
+    CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH LIBRARY_PATH CMAKE_PREFIX_PATH
+# Not exported: these go to FFmpeg's configure only, as --extra-cflags and --extra-ldflags,
+# which add to FFmpeg's own flags. They make it find the zlib built here.
 # shellcheck disable=SC2034 # $CFLAGS is read by later fragments
 CFLAGS="-I$WORKSPACE/include -Wno-int-conversion"
 # shellcheck disable=SC2034 # $LDFLAGS is read by later fragments
