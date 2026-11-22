@@ -311,6 +311,14 @@ if $RUN_BUILD; then
     fi
     echo ""
     echo "Done. Nothing was installed; the binaries are in $BUILD_DIR/workspace/bin/."
-    echo "To install them, outside the sandbox:"
-    echo "  sudo cp \"$BUILD_DIR\"/workspace/bin/{ffmpeg,ffprobe} /usr/local/bin/"
+    echo "To install them for your user, without sudo:"
+    echo "  mkdir -p ~/.local/bin && cp \"$BUILD_DIR\"/workspace/bin/{ffmpeg,ffprobe} ~/.local/bin/"
+    case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *)
+        echo "~/.local/bin is not on your PATH yet. Add it, ahead of any other ffmpeg, with"
+        echo "  echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.zprofile"
+        echo "and open a new terminal."
+        ;;
+    esac
 fi

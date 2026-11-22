@@ -110,10 +110,19 @@ and build in an isolated one. Run both with the same options.
 ### 3. Install
 
 Nothing is installed by the sandboxed build, since that would write outside the build directory.
-Copy the binaries yourself, for example:
+Copy the binaries yourself. A folder in your home directory needs no `sudo`:
 
 ```bash
-$ sudo cp sandbox-work/workspace/bin/{ffmpeg,ffprobe} /usr/local/bin/
+$ mkdir -p ~/.local/bin
+$ cp sandbox-work/workspace/bin/{ffmpeg,ffprobe} ~/.local/bin/
+```
+
+If `~/.local/bin` is not on your `PATH` yet (`sandbox-build` says so at the end), add it and
+open a new terminal. This puts it first, so these binaries are used ahead of any other ffmpeg,
+such as Homebrew's:
+
+```bash
+$ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
 ```
 
 ### Rebuilding

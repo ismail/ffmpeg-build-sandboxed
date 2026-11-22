@@ -129,7 +129,9 @@ echo ""
 echo "Building done. The binaries are:"
 echo "- ffmpeg: $WORKSPACE/bin/ffmpeg"
 echo "- ffprobe: $WORKSPACE/bin/ffprobe"
-echo "Nothing was installed. To install them:"
-echo "  sudo cp \"$WORKSPACE\"/bin/{ffmpeg,ffprobe} /usr/local/bin/"
+# ~ rather than $HOME: under sandbox-build, HOME points into the build directory.
+echo "Nothing was installed. To install them for your user, without sudo:"
+echo "  mkdir -p ~/.local/bin && cp \"$WORKSPACE\"/bin/{ffmpeg,ffprobe} ~/.local/bin/"
+echo "~/.local/bin has to be on your PATH."
 
 exit 0
