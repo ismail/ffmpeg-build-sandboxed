@@ -155,7 +155,7 @@ CXX=$(command -v clang++)
 export CXX
 echo "macOS $(sw_vers -productVersion), $(clang++ --version | head -n 1)"
 export ARCH=arm64
-export MACOSX_DEPLOYMENT_TARGET=11.0
+export MACOSX_DEPLOYMENT_TARGET=27.0
 
 # NUMJOBS overrides the number of CPU cores.
 # shellcheck disable=SC2034 # $MJOBS is read by later fragments
