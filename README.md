@@ -8,9 +8,8 @@ no writes outside the build directory in either. The **non-free and GPL codecs**
 included (see https://ffmpeg.org/legal.html).
 
 Only what that build uses is here: the script, its `src/` fragments, `sandbox-build`, the two
-sandbox profiles, `homebrew-dep-install.sh` for the prerequisites, and `update-pins` to keep the
-library versions current. The Dockerfiles, CI, web installers and contributor documentation of the
-original are not.
+sandbox profiles, and `homebrew-dep-install.sh` for the prerequisites. The Dockerfiles, CI, web
+installers and contributor documentation of the original are not.
 
 ## Changes from the original
 
@@ -143,23 +142,32 @@ FFmpeg needs nothing: every fetch looks up the newest FFmpeg 9.x release on ffmp
 signature check covers it. A new major version (10.x) means changing `FFMPEG_MAJOR_VERSION` in
 `src/00-header.sh`, usually together with build steps, so that is left to you.
 
-The libraries are pinned, version and SHA-256, in `src/10-versions.sh`. `./update-pins` brings
-the pins up to date:
-every pin is taken from the original project's newest release, whose versions its CI has
-built together. `UPSTREAM` records which release that was.
+The libraries are pinned, version and SHA-256, in `src/10-versions.sh`, and bumped by hand from
+each project's own releases:
 
-When the original's release also changed how it builds a package whose version changes,
-`update-pins` prints that change, since the new version may need it, but does not apply it:
-`src/` holds this package's own changes, so build steps are merged by hand.
+| Library | Where to look for a new version |
+| --- | --- |
+| zlib | <https://github.com/madler/zlib/releases> |
+| OpenSSL | <https://github.com/openssl/openssl/releases> |
+| x264 | the newest commit on <https://code.videolan.org/videolan/x264/-/commits/master> |
+| x265 | <https://github.com/Multicorewareinc/x265/releases> |
+| LAME | <https://sourceforge.net/projects/lame/files/lame/> |
+| fdk-aac | <https://sourceforge.net/projects/opencore-amr/files/fdk-aac/> |
 
-```bash
-$ ./update-pins --check   # show what would change
-$ ./update-pins           # change src/10-versions.sh
-$ ./sandbox-build         # rebuild the packages whose version changed
-```
+To bump one:
 
-`update-pins` needs `git` and `curl`, writes only `src/10-versions.sh` and `UPSTREAM`, and runs
-nothing it downloads.
+1. Get the SHA-256 of the new archive. Use the URL that the library's build function in
+   `src/packages/` downloads, with the new version in it: for OpenSSL that is GitHub's archive of
+   the tag, whose checksum differs from the one OpenSSL publishes for its release tarball.
+
+   ```bash
+   $ curl -L --fail URL | shasum -a 256
+   ```
+
+2. In `src/10-versions.sh`, change the version and the SHA-256.
+3. Run `./sandbox-build`. It rebuilds the packages whose version changed. After a new major
+   version of zlib or OpenSSL, which other packages link against, start from scratch instead, as
+   in [Rebuilding](#rebuilding).
 
 ### Without the sandbox
 
