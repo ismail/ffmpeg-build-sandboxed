@@ -1,6 +1,11 @@
 build-ffmpeg, sandboxed
 =======================
 
+> [!WARNING]
+> **Do not distribute the `ffmpeg` and `ffprobe` that you build with this.** They are for your own
+> use only: their licences do not allow anyone to pass them on, not even for free. See
+> [Do not distribute the binaries](#do-not-distribute-the-binaries).
+
 A trimmed copy of [markus-perl/ffmpeg-build-script](https://github.com/markus-perl/ffmpeg-build-script)
 (MIT licence, see [LICENSE](LICENSE)), changed to build a **static** FFmpeg on **Apple Silicon Macs** inside
 macOS's sandbox: downloads in one phase, the build in a second phase without network access, and
@@ -39,10 +44,34 @@ installers and contributor documentation of the original are not.
   pkg-config and dav1d steps, which replaced autoconf's default `-O2`, so the libraries built
   after them were not optimized.
 
+## Do not distribute the binaries
+
+You can build FFmpeg with this script and use it yourself. You cannot give the resulting `ffmpeg`,
+`ffprobe` or libraries to anyone else, whether or not you charge for them. That includes
+publishing them as a download or a GitHub release, and shipping them in a package, a container
+image or an app.
+
+The reason is the combination of codecs. x264 and x265 are under the GPL, so the script configures
+FFmpeg with `--enable-gpl --enable-version3`, which puts the whole binary under the GPL v3. The
+licence of Fraunhofer's fdk-aac is incompatible with the GPL, v2 and v3 alike, so no licence covers
+distributing a binary that contains both. FFmpeg only builds them together with
+`--enable-nonfree`, which marks the result as unredistributable. `ffmpeg -L` says so too:
+
+```
+This version of ffmpeg has nonfree parts compiled in.
+Therefore it is not legally redistributable.
+```
+
+`--disable=fdk_aac` does not change this: the script always passes `--enable-nonfree`.
+
+If someone else wants this FFmpeg, send them this repository, which is under the MIT licence, and
+let them build their own. To distribute FFmpeg, build it without the non-free parts and follow
+<https://ffmpeg.org/legal.html>.
+
 ## Disclaimer And Data Privacy Notice
 
 This script will download different packages with different licenses from various sources, which may track your usage.
-These sources are out of control by the developers of this script. Also, this script creates a non-free and unredistributable binary.
+These sources are out of control by the developers of this script.
 By downloading and using this script, you are fully aware of this.
 
 ---
@@ -109,7 +138,9 @@ and build in an isolated one. Run both with the same options.
 ### 3. Install
 
 Nothing is installed by the sandboxed build, since that would write outside the build directory.
-Copy the binaries yourself. A folder in your home directory needs no `sudo`:
+Copy the binaries yourself, on your own machine only: you
+[cannot distribute them](#do-not-distribute-the-binaries). A folder in your home directory needs
+no `sudo`:
 
 ```bash
 $ mkdir -p ~/.local/bin
