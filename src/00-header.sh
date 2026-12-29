@@ -20,6 +20,10 @@ PROGNAME=$(basename "$0")
 # of every build, via latest_ffmpeg_version() in 30-helpers.sh.
 # shellcheck disable=SC2034 # $FFMPEG_MAJOR_VERSION is read by later fragments
 FFMPEG_MAJOR_VERSION=9
+# The oldest release --ffmpeg-version accepts: the xHE-AAC encoder, which is always built,
+# first appeared in it.
+# shellcheck disable=SC2034 # $FFMPEG_MINIMUM_VERSION is read by later fragments
+FFMPEG_MINIMUM_VERSION=9.1
 # Placeholder until 40-cli.sh resolves the real release; shown by --list-packages
 # and --help, which run before that resolution and must not trigger it themselves.
 # shellcheck disable=SC2034 # $FFMPEG_VERSION is read by later fragments

@@ -386,14 +386,35 @@ fetch_state_value() {
     printf '%s' "${FETCH_STATE_LINE#*=}"
 }
 
-execute() {
-    echo "$ $*"
+# The log execute() writes to, set by start_package_log().
+PACKAGE_LOG=""
 
-    OUTPUT=$("$@" 2>&1)
+start_package_log() {
+    # start_package_log <package> <version>
+    # Starts the package's log over. Only called when the package is really built, so the
+    # log of one that is skipped as already built stays the log of that build.
+    PACKAGE_LOG="$LOGS/$1.log"
+    {
+        echo "$1 $2, $(date)"
+        echo "macOS $(sw_vers -productVersion), $(clang++ --version | head -n 1)"
+        echo "workspace: $WORKSPACE"
+    } >"$PACKAGE_LOG"
+}
+
+execute() {
+    # execute <command> [args...]
+    # Runs one build step. Everything it prints goes to the package's log, also when it
+    # succeeds: a warning in a step that passes can be the only sign of a library that was
+    # built wrong. The terminal and build.log get it only when the step fails.
+    echo "$ $*"
+    printf '\n$ %s\n' "$*" >>"$PACKAGE_LOG"
+    STEP_LOG_START=$(wc -c <"$PACKAGE_LOG")
+
+    "$@" >>"$PACKAGE_LOG" 2>&1
 
     # shellcheck disable=SC2181
     if [ $? -ne 0 ]; then
-        echo "$OUTPUT"
+        tail -c "+$((STEP_LOG_START + 1))" "$PACKAGE_LOG"
         echo ""
         echo "Failed to Execute $*" >&2
         # shellcheck disable=SC2034 # read by report_failure() in this fragment
@@ -421,6 +442,14 @@ cmake() {
     fi
 }
 
+build_inputs() {
+    # build_inputs <version>
+    # What a package's .done file records and build() compares. The workspace path is part of
+    # it because .pc files and some libraries contain it: after the build directory was moved,
+    # they point to a place that is gone, or to another build.
+    printf '%s, for macOS %s, in %s\n' "$1" "$MACOSX_DEPLOYMENT_TARGET" "$WORKSPACE"
+}
+
 build() {
     echo ""
     if $FETCH_ONLY; then
@@ -436,29 +465,36 @@ build() {
     # A mismatch always rebuilds: skipping it leaves the old library in workspace/,
     # and FFmpeg then links against something the script no longer requests.
     if [ -f "$PACKAGES/$1.done" ]; then
-        if grep -Fx "$2" "$PACKAGES/$1.done" >/dev/null; then
+        if grep -Fx "$(build_inputs "$2")" "$PACKAGES/$1.done" >/dev/null; then
             echo "$1 version $2 already built. Remove $PACKAGES/$1.done lockfile to rebuild it."
             return 1
         fi
         echo "$1 was built with different inputs and will be rebuilt at $2"
     fi
 
+    $FETCH_ONLY || start_package_log "$1" "$2"
     return 0
 }
 
 build_done() {
-    echo "$2" >"$PACKAGES/$1.done"
+    build_inputs "$2" >"$PACKAGES/$1.done"
 }
 
 # The binaries may load nothing but macOS's own libraries and frameworks. Anything else - a
 # path under /opt/homebrew or /usr/local - is a library from outside the build that was
 # picked up instead of the one built here, and the binary would not run on a Mac without it.
+# They must also run at all: macOS kills a program whose signature stripping has broken.
 verify_binary_type() {
     echo ""
     VERIFY_FAILED=false
     for VERIFY_BINARY in "$WORKSPACE/bin/ffmpeg" "$WORKSPACE/bin/ffprobe"; do
+        if ! "$VERIFY_BINARY" -version >/dev/null 2>&1 || ! VERIFY_LIBS=$(otool -L "$VERIFY_BINARY"); then
+            echo "Error: $VERIFY_BINARY is missing or does not run." >&2
+            VERIFY_FAILED=true
+            continue
+        fi
         echo "${VERIFY_BINARY##*/}: $(file -b "$VERIFY_BINARY")"
-        VERIFY_FOREIGN=$(otool -L "$VERIFY_BINARY" | tail -n +2 | awk '{print $1}' |
+        VERIFY_FOREIGN=$(printf '%s\n' "$VERIFY_LIBS" | tail -n +2 | awk '{print $1}' |
             grep -v -E '^/(usr/lib|System/Library)/')
         if [ -n "$VERIFY_FOREIGN" ]; then
             echo "Error: ${VERIFY_BINARY##*/} loads libraries that are not part of macOS:" >&2
@@ -469,7 +505,7 @@ verify_binary_type() {
     if $VERIFY_FAILED; then
         exit 1
     fi
-    echo "Both load only macOS's own libraries."
+    echo "Both run and load only macOS's own libraries."
 }
 
 ##
@@ -487,6 +523,10 @@ BUILD_LOG_FIFO_DIR=""
 BUILD_TEE_PID=""
 # shellcheck disable=SC2034 # set by the entry point's INT/TERM traps, read by on_exit()
 USER_INTERRUPTED=false
+# True from the first package on. Until then a non-zero exit is a wrong option or a missing
+# tool, which has its own message, and not a failed build.
+# shellcheck disable=SC2034 # set in 90-build-order.sh, read by on_exit()
+BUILD_STARTED=false
 
 start_build_logging() {
     # Mirrors everything the script prints into $CWD/build.log while keeping it
@@ -528,6 +568,7 @@ report_failure() {
     fi
     if [ -n "$LAST_FAILED_COMMAND" ]; then
         echo "Failed step: $LAST_FAILED_COMMAND"
+        echo "Output of every step of this package: $PACKAGE_LOG"
     fi
     echo ""
     echo "The full build log is $BUILD_LOG. This is a modified copy of"
@@ -560,7 +601,7 @@ on_exit() {
     # (the latest FFMPEG_MAJOR_VERSION.x release) is still a supported build even
     # though FFMPEG_UNPINNED is set for it too, so this checks
     # FFMPEG_VERSION_EXPLICIT instead.
-    if [ "$EXIT_STATUS" -ne 0 ] && ! $USER_INTERRUPTED && ! $FFMPEG_VERSION_EXPLICIT && ! $SUPPRESS_FAILURE_REPORT; then
+    if [ "$EXIT_STATUS" -ne 0 ] && $BUILD_STARTED && ! $USER_INTERRUPTED && ! $FFMPEG_VERSION_EXPLICIT && ! $SUPPRESS_FAILURE_REPORT; then
         report_failure
     fi
     stop_build_logging

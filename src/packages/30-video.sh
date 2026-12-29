@@ -7,8 +7,12 @@ build_x264() {
     if build "x264" "${VER_X264[0]}"; then
         download "https://code.videolan.org/videolan/x264/-/archive/$CURRENT_PACKAGE_VERSION/x264-$CURRENT_PACKAGE_VERSION.tar.gz" "x264-$CURRENT_PACKAGE_VERSION.tar.gz"
         cd "${PACKAGES}/x264-$CURRENT_PACKAGE_VERSION" || exit
-        execute ./configure --prefix="${WORKSPACE}" --enable-static --enable-pic
-        execute make -j "$MJOBS"
+        # Only the library is needed. The x264 program would also be linked with the FFmpeg
+        # libraries that an earlier build left in the workspace.
+        execute ./configure --prefix="${WORKSPACE}" --enable-static --enable-pic --disable-cli
+        # An empty STRIP skips stripping the assembly objects, which fails in the sandbox:
+        # strip writes to /tmp for it. FFmpeg strips the finished binaries.
+        execute make -j "$MJOBS" STRIP=
         execute make install
         execute make install-lib-static
 
@@ -41,7 +45,7 @@ build_x265() {
         cd ../8bit || exit
         ln -sf ../10bit/libx265.a libx265_main10.a
         ln -sf ../12bit/libx265.a libx265_main12.a
-        execute cmake ../../../source -DCMAKE_INSTALL_PREFIX="${WORKSPACE}" -DENABLE_SHARED=OFF -DBUILD_SHARED_LIBS=OFF -DEXTRA_LIB="x265_main10.a;x265_main12.a;-ldl" -DEXTRA_LINK_FLAGS=-L. -DLINKED_10BIT=ON -DLINKED_12BIT=ON
+        execute cmake ../../../source -DCMAKE_INSTALL_PREFIX="${WORKSPACE}" -DENABLE_SHARED=OFF -DBUILD_SHARED_LIBS=OFF -DENABLE_CLI=OFF -DEXTRA_LIB="x265_main10.a;x265_main12.a;-ldl" -DEXTRA_LINK_FLAGS=-L. -DLINKED_10BIT=ON -DLINKED_12BIT=ON
         execute make -j "$MJOBS"
 
         mv libx265.a libx265_main.a

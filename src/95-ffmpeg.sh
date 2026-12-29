@@ -28,6 +28,7 @@ CURRENT_PACKAGE_NAME="ffmpeg"
 # Otherwise report_failure() shows the version of the last package built before ffmpeg.
 # shellcheck disable=SC2034 # read by report_failure() in 30-helpers.sh
 CURRENT_PACKAGE_VERSION="$FFMPEG_VERSION"
+$FETCH_ONLY || start_package_log ffmpeg "$FFMPEG_VERSION"
 # ffmpeg_tarball_url in 30-helpers.sh builds the actual download URL from
 # FFMPEG_VERSION; the local filename here just needs to carry the version too,
 # so a cached tarball from a previous run is never mistaken for this one.
@@ -106,8 +107,11 @@ execute ./configure "${CONFIGURE_OPTIONS[@]}" \
     --pkg-config-flags="--static" \
     --prefix="${WORKSPACE}"
 
-execute make -j "$MJOBS"
-execute make install
+# On macOS, FFmpeg strips with "strip -x", which leaves the names of all global functions
+# for the sake of shared libraries. These programs are static and do not need them. "make
+# install" needs it too: it builds the Metal shaders again, and so links and strips again.
+execute make -j "$MJOBS" STRIP=strip
+execute make install STRIP=strip
 
 verify_binary_type
 
@@ -115,6 +119,7 @@ echo ""
 echo "Building done. The binaries are:"
 echo "- ffmpeg: $WORKSPACE/bin/ffmpeg"
 echo "- ffprobe: $WORKSPACE/bin/ffprobe"
+echo "The full output of every build step, warnings included, is in $LOGS."
 # ~ rather than $HOME: under sandbox-build, HOME points into the build directory.
 echo "Nothing was installed. To install them for your user, without sudo:"
 echo "  mkdir -p ~/.local/bin && cp \"$WORKSPACE\"/bin/{ffmpeg,ffprobe} ~/.local/bin/"

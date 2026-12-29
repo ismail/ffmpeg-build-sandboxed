@@ -43,7 +43,7 @@ usage() {
     echo "Options:"
     echo "  -h, --help             Display this help"
     echo "      --dir=PATH         Build directory. Default: sandbox-work/ next to this script."
-    echo "                         packages/, workspace/ and build.log are created in it."
+    echo "                         packages/, workspace/, logs/ and build.log are created in it."
     echo "      --fetch-only       Run phase 1 and the signature check only."
     echo "      --build-only       Run phase 2 only, from what an earlier phase 1 fetched."
     echo ""
@@ -152,19 +152,27 @@ run_sandboxed() {
     # build.sb makes the home folder
     # unreadable, so phase 2 gets an empty HOME in the build directory: tools that read
     # dotfiles find none, instead of failing on them (git stops when ~/.gitconfig is
-    # unreadable). The XDG variables would point those tools back into the home folder.
+    # unreadable). Of the environment it gets only the variables listed here: the rest can
+    # hold tokens and passwords, which the third-party code in phase 2 has no use for, or
+    # settings that change how a package builds. Phase 1 runs none of that code, and curl may
+    # need the proxy settings, so it keeps the environment.
     RUN_PROFILE="$SCRIPT_DIR/sandbox/$1"
     RUN_HOME="$HOME"
-    RUN_UNSET=""
+    RUN_ENV=()
     if [ "$1" = "build.sb" ]; then
         RUN_HOME="$BUILD_DIR/home"
-        RUN_UNSET="-u XDG_CONFIG_HOME -u XDG_CACHE_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME"
+        RUN_ENV=(-i)
+        for RUN_VAR in PATH TERM USER LOGNAME LANG LC_ALL LC_COLLATE LC_CTYPE LC_MESSAGES \
+            NUMJOBS HOMEBREW_PREFIX DEVELOPER_DIR; do
+            if [ -n "${!RUN_VAR}" ]; then
+                RUN_ENV+=("$RUN_VAR=${!RUN_VAR}")
+            fi
+        done
     fi
     shift
     (
         cd "$BUILD_DIR" || exit 1
-        # shellcheck disable=SC2086 # RUN_UNSET is a list of options
-        /usr/bin/env $RUN_UNSET HOME="$RUN_HOME" TMPDIR="$BUILD_DIR/tmp" \
+        /usr/bin/env "${RUN_ENV[@]}" HOME="$RUN_HOME" TMPDIR="$BUILD_DIR/tmp" \
             /usr/bin/sandbox-exec -f "$RUN_PROFILE" \
             -D BUILD_DIR="$BUILD_DIR" -D HOME_DIR="$HOME_DIR" -D SCRIPT_DIR="$SCRIPT_DIR" "$@"
     )
@@ -267,13 +275,27 @@ check_ffmpeg_signature() {
     GPG_STATUS=$(gpg --batch --no-tty --status-fd 1 --verify "$FFMPEG_SIGNATURE" "$FFMPEG_TARBALL" 2>/dev/null)
 
     # VALIDSIG names the signing key and, last, its primary key: either must be FFmpeg's.
-    # A good signature from any other key in the keyring is a failure, not a pass.
-    if printf '%s\n' "$GPG_STATUS" | grep -q "^\[GNUPG:\] VALIDSIG .*$FFMPEG_SIGNING_KEY"; then
+    # A good signature from any other key in the keyring is a failure, not a pass. gpg prints
+    # VALIDSIG for a revoked or expired key as well, but GOODSIG before it only when the key
+    # is neither. NEWSIG starts each signature in the file.
+    if printf '%s\n' "$GPG_STATUS" | awk -v key="$FFMPEG_SIGNING_KEY" '
+        $2 == "NEWSIG" {good = 0}
+        $2 == "GOODSIG" {good = 1}
+        $2 == "VALIDSIG" && good && ($3 == key || $NF == key) {ok = 1}
+        END {exit !ok}'; then
         echo "FFmpeg $FFMPEG_VERSION: good signature from the FFmpeg release key $FFMPEG_SIGNING_KEY."
         return
     fi
     if printf '%s\n' "$GPG_STATUS" | grep -q '^\[GNUPG:\] NO_PUBKEY'; then
         die "FFmpeg's PGP signature could not be checked: the FFmpeg release key is not in your keyring. Run ./homebrew-dep-install.sh, or import it with
+         gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys $FFMPEG_SIGNING_KEY"
+    fi
+
+    if printf '%s\n' "$GPG_STATUS" | grep -q '^\[GNUPG:\] REVKEYSIG'; then
+        die "the FFmpeg release key $FFMPEG_SIGNING_KEY has been revoked, so its signature on $FFMPEG_ARCHIVE proves nothing. Look for the new key on https://ffmpeg.org/download.html."
+    fi
+    if printf '%s\n' "$GPG_STATUS" | grep -q '^\[GNUPG:\] EXPKEYSIG'; then
+        die "the FFmpeg release key in your keyring has expired. If FFmpeg has extended it, this updates your copy:
          gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys $FFMPEG_SIGNING_KEY"
     fi
 
@@ -287,7 +309,7 @@ if $RUN_FETCH; then
     echo "== Phase 1: fetching sources into $BUILD_DIR/packages"
     echo ""
     if ! run_sandboxed fetch.sb /bin/bash "$SCRIPT_DIR/build-ffmpeg" --fetch-only "${BUILD_FFMPEG_ARGS[@]}"; then
-        die "phase 1 failed. The log is $BUILD_DIR/build.log."
+        die "phase 1 failed, see the error above. If it got as far as the first package, the log is $BUILD_DIR/build.log."
     fi
 elif [ ! -f "$BUILD_DIR/packages/fetch-only.state" ]; then
     die "nothing has been fetched into $BUILD_DIR yet. Run without --build-only first."
@@ -307,7 +329,7 @@ if $RUN_BUILD; then
         mv -f "$BUILD_DIR/build.log" "$BUILD_DIR/build-fetch.log"
     fi
     if ! run_sandboxed build.sb /bin/bash "$SCRIPT_DIR/build-ffmpeg" --build --offline "${BUILD_FFMPEG_ARGS[@]}"; then
-        die "phase 2 failed. The log is $BUILD_DIR/build.log."
+        die "phase 2 failed, see the error above. If it got as far as the first package, the log is $BUILD_DIR/build.log."
     fi
     echo ""
     echo "Done. Nothing was installed; the binaries are in $BUILD_DIR/workspace/bin/."

@@ -94,6 +94,8 @@ if [ ${#DISABLE_REQUESTS[@]} -gt 0 ]; then
     echo "Disabled:$DISABLED_PACKAGES"
 fi
 
+# shellcheck disable=SC2034 # read by on_exit() in 30-helpers.sh
+BUILD_STARTED=true
 for PACKAGE in "${PACKAGE_BUILD_ORDER[@]}"; do
     case "$DISABLED_PACKAGES" in
     *" $PACKAGE "*) continue ;;

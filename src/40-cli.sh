@@ -15,7 +15,7 @@ usage() {
     echo "      --disable=NAME[,NAME...]   Do not build these libraries. Repeatable."
     echo "                                 --list-packages shows every name that can be disabled."
     echo "      --ffmpeg-version=VERSION   Build this FFmpeg release instead of the latest $FFMPEG_MAJOR_VERSION.x release."
-    echo "                                 VERSION is a release number, 9.1 or newer, or \"latest\"."
+    echo "                                 VERSION is a release number, $FFMPEG_MINIMUM_VERSION or newer, or \"latest\"."
     echo "                                 Default: the latest $FFMPEG_MAJOR_VERSION.x release, looked up at"
     echo "                                 https://ffmpeg.org/releases/ at the start of every build."
     echo "                                 \"latest\" here is the newest release of any major version,"
@@ -24,10 +24,6 @@ usage() {
     echo "                                 tested against $FFMPEG_MAJOR_VERSION.x."
     echo ""
 }
-
-echo "ffmpeg-build-script v$SCRIPT_VERSION, sandboxed copy for Apple Silicon"
-echo "==================================================================="
-echo ""
 
 # Picked out before the loop, wherever they appear on the command line, because they
 # change how other options are handled while those are parsed: --ffmpeg-version asks
@@ -92,7 +88,7 @@ while (($# > 0)); do
             echo "Looking up the latest FFmpeg release on https://ffmpeg.org/releases/ ..."
             if ! FFMPEG_VERSION_REQUEST=$(latest_ffmpeg_version); then
                 echo "Error: could not determine the latest FFmpeg release from https://ffmpeg.org/releases/." >&2
-                echo "Pass an explicit version instead, e.g. --ffmpeg-version=$FFMPEG_MAJOR_VERSION.0.0." >&2
+                echo "Pass an explicit version instead, e.g. --ffmpeg-version=$FFMPEG_MINIMUM_VERSION." >&2
                 exit 1
             fi
             echo "Latest FFmpeg release: $FFMPEG_VERSION_REQUEST"
@@ -102,9 +98,8 @@ while (($# > 0)); do
             echo "Error: --ffmpeg-version accepts a release number such as 9.1.1 or \"latest\", not \"$FFMPEG_VERSION_REQUEST\"."
             exit 1
         fi
-        # The xHE-AAC encoder is always built, and FFmpeg has it since 9.1.
-        if ! version_gte "$FFMPEG_VERSION_REQUEST" "9.1"; then
-            echo "Error: this script builds FFmpeg 9.1 or newer, not $FFMPEG_VERSION_REQUEST."
+        if ! version_gte "$FFMPEG_VERSION_REQUEST" "$FFMPEG_MINIMUM_VERSION"; then
+            echo "Error: this script builds FFmpeg $FFMPEG_MINIMUM_VERSION or newer, not $FFMPEG_VERSION_REQUEST."
             exit 1
         fi
 
@@ -162,6 +157,24 @@ if $LIST_PACKAGES; then
     return 0
 fi
 
+# FFmpeg's configure splits its compiler flags at spaces, and would fail with "C compiler
+# test failed" after everything else has been built.
+case "$CWD" in
+*[[:space:]]*)
+    echo "Error: the path of the build directory contains a space, which FFmpeg's configure"
+    echo "cannot handle: $CWD"
+    echo "Use another one: sandbox-build --dir=PATH, or run build-ffmpeg from there."
+    exit 1
+    ;;
+esac
+
+# Only now, so that --help, --version, --list-packages or a mistyped option leave the
+# build.log of the last build alone.
+start_build_logging
+echo "ffmpeg-build-script v$SCRIPT_VERSION, sandboxed copy for Apple Silicon"
+echo "==================================================================="
+echo ""
+
 # The tools the build runs, from Xcode's command line tools and Homebrew. Checked here,
 # before the FFmpeg version lookup, so a missing one is reported in a second.
 # curl is only needed for downloads.
@@ -201,7 +214,7 @@ if ! $FFMPEG_VERSION_EXPLICIT; then
         echo "Looking up the latest FFmpeg $FFMPEG_MAJOR_VERSION.x release on https://ffmpeg.org/releases/ ..."
         if ! FFMPEG_VERSION_LOOKUP=$(latest_ffmpeg_version "$FFMPEG_MAJOR_VERSION"); then
             echo "Error: could not determine the latest FFmpeg $FFMPEG_MAJOR_VERSION.x release from https://ffmpeg.org/releases/." >&2
-            echo "Pass an explicit release instead, e.g. --ffmpeg-version=$FFMPEG_MAJOR_VERSION.0.0." >&2
+            echo "Pass an explicit release instead, e.g. --ffmpeg-version=$FFMPEG_MINIMUM_VERSION." >&2
             # This is a network hiccup, not a broken build - report_failure's "please
             # file a bug" hint in on_exit() would be misleading here.
             # shellcheck disable=SC2034 # read by on_exit() in 30-helpers.sh
@@ -254,7 +267,7 @@ if $FFMPEG_UNPINNED; then
     echo ""
 fi
 
-mkdir -p "$PACKAGES"
+mkdir -p "$PACKAGES" "$LOGS"
 # Create the workspace subdirectories up front. CFLAGS and LDFLAGS point at
 # include/ and lib/ from the very first package, and a -L pointing at a
 # non-existent directory makes configure tests fail on newer toolchains.

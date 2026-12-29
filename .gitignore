@@ -3,4 +3,5 @@
 # build-ffmpeg run directly from here
 /packages/
 /workspace/
+/logs/
 /build.log

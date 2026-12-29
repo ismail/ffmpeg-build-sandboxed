@@ -23,6 +23,9 @@ CWD=$(pwd)
 # shellcheck disable=SC2034 # $PACKAGES is read by later fragments
 PACKAGES="$CWD/packages"
 WORKSPACE="$CWD/workspace"
+# One log per package with everything its build steps printed, see execute().
+# shellcheck disable=SC2034 # $LOGS is read by later fragments
+LOGS="$CWD/logs"
 # configure compiles and runs test binaries in $TMPDIR. A read-only or noexec /tmp
 # makes it fail with "Sanity test failed" only at the FFmpeg step, so probe it now.
 _tmp_probe="${TMPDIR:-/tmp}/.ffbuild-probe.$$"
@@ -35,14 +38,16 @@ rm -f "$_tmp_probe"
 unset _tmp_probe
 # Every package builds with the flags its own build system chooses. Compiler settings
 # exported by the calling shell - a CFLAGS or LDFLAGS from ~/.zshrc, a CC pointing at
-# Homebrew's gcc, a CPATH or LIBRARY_PATH that adds Homebrew's headers and libraries - would
-# otherwise reach every one of them.
-unset CC CXX CPP CFLAGS CXXFLAGS CPPFLAGS OBJCFLAGS LDFLAGS LIBS \
-    CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH LIBRARY_PATH CMAKE_PREFIX_PATH
+# Homebrew's gcc, a CPATH or LIBRARY_PATH that adds Homebrew's headers and libraries, a
+# CMAKE_GENERATOR that writes no Makefile - would otherwise reach every one of them.
+unset CC CXX CPP OBJC CFLAGS CXXFLAGS CPPFLAGS OBJCFLAGS LDFLAGS LIBS \
+    CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH LIBRARY_PATH SDKROOT \
+    AR AS LD NM RANLIB STRIP MAKEFLAGS CONFIG_SITE \
+    CMAKE_PREFIX_PATH CMAKE_GENERATOR CMAKE_TOOLCHAIN_FILE CMAKE_BUILD_TYPE
 # Not exported: these go to FFmpeg's configure only, as --extra-cflags and --extra-ldflags,
 # which add to FFmpeg's own flags. They make it find the zlib built here.
 # shellcheck disable=SC2034 # $CFLAGS is read by later fragments
-CFLAGS="-I$WORKSPACE/include -Wno-int-conversion"
+CFLAGS="-I$WORKSPACE/include"
 # shellcheck disable=SC2034 # $LDFLAGS is read by later fragments
 LDFLAGS="-L$WORKSPACE/lib"
 # shellcheck disable=SC2034 # $EXTRALIBS is read by later fragments

@@ -111,7 +111,9 @@ $ ./sandbox-build
 In both phases nothing outside the build directory is writable, except the per-user temporary
 and cache directories under `/private/var/folders` that clang and xcrun write to. In the build
 phase no file in your home folder can be read except this package and the build directory, and
-`HOME` points to an empty `home/` in the build directory; the fetch phase cannot read `~/.ssh`,
+`HOME` points to an empty `home/` in the build directory. The build phase also gets none of your
+environment variables except a few harmless ones, such as `PATH` and `NUMJOBS`, so a token
+exported in your shell does not reach the code it runs. The fetch phase cannot read `~/.ssh`,
 `~/.gnupg`, `~/.aws`, `~/.config/gh`, `~/.netrc` and `~/Library/Keychains`. A build tool installed
 inside your home folder (with `pip install --user`, say) cannot run in the build phase, so use
 Homebrew's. The profiles
@@ -155,11 +157,24 @@ such as Homebrew's:
 $ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
 ```
 
+### Logs
+
+`sandbox-work/build.log` has what the build prints on the terminal: one line per step, and the
+output of a step that fails. `sandbox-work/logs/` has everything the steps print, warnings
+included, in one file per package. To follow a long step:
+
+```bash
+$ tail -f sandbox-work/logs/ffmpeg.log
+```
+
+A package that is skipped as already built keeps the log of the build it came from.
+
 ### Rebuilding
 
 Every package that builds is recorded in `sandbox-work/packages/*.done`, so running
 `sandbox-build` again continues where a failed build stopped. A package is rebuilt when its
-pinned version changes, but not when only its build steps change. After replacing this script
+pinned version changes, when the build directory has moved, or when the minimum macOS version
+changes, but not when only its build steps change. After replacing this script
 with a newer copy, start the build from scratch and keep the downloads:
 
 ```bash
