@@ -82,6 +82,9 @@ By downloading and using this script, you are fully aware of this.
 
 # Build on macOS
 
+You need a Mac with Apple Silicon. The binaries are built for macOS 27.0 or newer
+(`MACOSX_DEPLOYMENT_TARGET` in `src/20-globals.sh`).
+
 ### 1. Install the prerequisites
 
 With [Homebrew](https://brew.sh) installed:
@@ -90,11 +93,16 @@ With [Homebrew](https://brew.sh) installed:
 $ ./homebrew-dep-install.sh
 ```
 
-It installs Xcode's command line tools if they are missing, then
-`brew install gnupg pkgconf cmake`, and imports FFmpeg's
+If Xcode's command line tools are missing, it starts their installer and stops: run it again when
+that has finished. Then it runs `brew install gnupg pkgconf cmake`, and imports FFmpeg's
 release key `FCF986EA15E6E293A5644F10B4322F04D67658D8` into your gpg keyring. Running it again
 only installs what is missing. build-ffmpeg checks for the tools before it starts. Homebrew's `ffmpeg` is not needed, and the build
 does not use libraries installed by Homebrew.
+
+Optional: the `yadif_videotoolbox` filter, which deinterlaces on the GPU, needs Apple's Metal
+compiler. That is part of Xcode, not of the command line tools, and has to be downloaded once
+with `xcodebuild -downloadComponent MetalToolchain`. Without it, the build says so and leaves the
+filter out.
 
 ### 2. Build
 
@@ -213,7 +221,7 @@ To bump one:
    `src/packages/` downloads, with the new version in it.
 
    ```bash
-   $ curl -L --fail URL | shasum -a 256
+   $ curl -L --fail -o archive 'URL' && shasum -a 256 archive
    ```
 
 2. In `src/10-versions.sh`, change the version and the SHA-256. If the library has patches in
@@ -226,7 +234,9 @@ To bump one:
 ### Without the sandbox
 
 `./build-ffmpeg --build` runs the same build in one go, with network access, the way the
-original script does. It does not install anything either.
+original script does. It does not install anything either. The build code of the libraries then
+runs with all your permissions, and FFmpeg's PGP signature is not checked: only `sandbox-build`
+does that.
 
 Hardware acceleration comes from [Video Toolbox](#video-toolbox).
 
@@ -339,6 +349,24 @@ Always available, nothing to install:
 * `openssl`: TLS for the `https` and `tls` protocols
 * `zlib`: compression for PNG, compressed MOV/MP4 headers, Matroska tracks and HTTP
 
+### xHE-AAC
+
+* **Reading:** put `-c:a aac_at` before `-i`, to use macOS's decoder. FFmpeg's own decoder, which
+  is the default, does not support all of xHE-AAC yet. In stereo files of 48 and 64 kbit/s, one
+  channel is lost or both are wrong, without an error message, and at 32 kbit/s it stops. Files of
+  80 kbit/s and more were decoded correctly.
+
+  ```bash
+  $ ffmpeg -c:a aac_at -i input.m4a output.wav
+  ```
+
+* **Writing:** the encoder always moves the loudness towards a target, -24 LUFS unless you set
+  another one from -31 to -10 with `-live_loudness_level`. So the file can be much quieter than the
+  source, and the difference between quiet and loud passages can change. This cannot be turned
+  off. Where it matters, use `libfdk_aac`, which leaves the level alone.
+
+### What is not covered
+
 Everything else comes from FFmpeg itself. Among what that does not cover:
 
 * No AV1 decoding in software. FFmpeg's own AV1 decoder needs Video Toolbox, on M3 or newer.
@@ -348,6 +376,7 @@ Everything else comes from FFmpeg itself. Among what that does not cover:
   muxed.
 * No DASH (`.mpd`) or IMF input, and no Blu-ray input.
 * No WebP encoding, and no JPEG XL.
+* No `zscale` filter, which many recipes for converting HDR to SDR use. `tonemap` is there.
 * No bzip2-compressed Matroska tracks and no LZMA-compressed TIFF: bzlib and lzma are
   disabled, so FFmpeg does not link the copies macOS or Homebrew provide.
 
