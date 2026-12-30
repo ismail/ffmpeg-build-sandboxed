@@ -12,7 +12,7 @@ macOS's sandbox: downloads in one phase, the build in a second phase without net
 no writes outside the build directory in either. The **non-free and GPL codecs** are always
 included (see https://ffmpeg.org/legal.html).
 
-Only what that build uses is here: the script, its `src/` fragments, `sandbox-build`, the two
+Only what that build uses is here: the script, its `src/` fragments, `patches/`, `sandbox-build`, the two
 sandbox profiles, and `homebrew-dep-install.sh` for the prerequisites. The Dockerfiles, CI, web
 installers and contributor documentation of the original are not.
 
@@ -35,6 +35,8 @@ installers and contributor documentation of the original are not.
 * FFmpeg 9.1 or newer only; snapshots, `--cleanup`, `--small` and installing from the script
   are removed.
 * xHE-AAC encoding with fdk-aac 3.0.
+* Fixes for x264 and x265 that no release has yet, in [patches/](patches): 10-bit x264 at
+  widths such as 1920 and 720, and x265 with `-preset slow` or slower.
 * Parallel `make` for the packages that ran it single-threaded.
 * No ffplay, and so no SDL: ffplay is the only part of FFmpeg that uses SDL, and FFmpeg does
   not support SDL3 yet. `ffmpeg` and `ffprobe` are unaffected.
@@ -173,8 +175,8 @@ A package that is skipped as already built keeps the log of the build it came fr
 
 Every package that builds is recorded in `sandbox-work/packages/*.done`, so running
 `sandbox-build` again continues where a failed build stopped. A package is rebuilt when its
-pinned version changes, when the build directory has moved, or when the minimum macOS version
-changes, but not when only its build steps change. After replacing this script
+pinned version or its patches change, when the build directory has moved, or when the minimum macOS
+version changes, but not when only its build steps change. After replacing this script
 with a newer copy, start the build from scratch and keep the downloads:
 
 ```bash
@@ -210,7 +212,9 @@ To bump one:
    $ curl -L --fail URL | shasum -a 256
    ```
 
-2. In `src/10-versions.sh`, change the version and the SHA-256.
+2. In `src/10-versions.sh`, change the version and the SHA-256. If the library has patches in
+   `patches/`, delete the ones that the new version includes. The build stops at a patch that no
+   longer applies.
 3. Run `./sandbox-build`. It rebuilds the packages whose version changed. After a new major
    version of zlib or OpenSSL, which other packages link against, start from scratch instead, as
    in [Rebuilding](#rebuilding).

@@ -153,23 +153,15 @@ download_with_retries() {
     return 1
 }
 
-apply_inline_patch() {
-    # apply_inline_patch <file> <sed-expression>
-    # In-place sed without -i, whose argument handling differs between GNU and
-    # BSD sed. The expression is passed through untouched.
-    if [ ! -f "$1" ]; then
-        echo "Failed to patch $1: file not found" >&2
-        exit 1
-    fi
-
-    if ! sed "$2" "$1" >"$1.patched"; then
-        echo "Failed to patch $1 with sed expression: $2" >&2
-        rm -f "$1.patched"
-        exit 1
-    fi
-
-    rm -f "$1"
-    mv "$1.patched" "$1"
+apply_patches() {
+    # apply_patches <package>
+    # Applies patches/<package>/*.patch, in order, to the source in the current directory.
+    # They are "git format-patch" files, ready for upstream or taken from there. -F0 and -N: a
+    # patch that no longer fits exactly, or that the source already has, stops the build, so
+    # that it is looked at when a version is bumped.
+    for PATCH_FILE in "$SCRIPT_DIR/patches/$1"/*.patch; do
+        execute patch -p1 -N -t -F0 -i "$PATCH_FILE"
+    done
 }
 
 download() {
@@ -354,8 +346,6 @@ fetch_package() {
         execute() { :; }
         # shellcheck disable=SC2317,SC2329 # called by the build_ function below
         build_done() { :; }
-        # shellcheck disable=SC2317,SC2329 # called by the build_ function below
-        apply_inline_patch() { :; }
         "build_$1"
     )
 }
@@ -443,11 +433,15 @@ cmake() {
 }
 
 build_inputs() {
-    # build_inputs <version>
+    # build_inputs <package> <version>
     # What a package's .done file records and build() compares. The workspace path is part of
     # it because .pc files and some libraries contain it: after the build directory was moved,
     # they point to a place that is gone, or to another build.
-    printf '%s, for macOS %s, in %s\n' "$1" "$MACOSX_DEPLOYMENT_TARGET" "$WORKSPACE"
+    printf '%s, for macOS %s, in %s' "$2" "$MACOSX_DEPLOYMENT_TARGET" "$WORKSPACE"
+    if [ -d "$SCRIPT_DIR/patches/$1" ]; then
+        printf ', patches %s' "$(cat "$SCRIPT_DIR/patches/$1"/*.patch | sha256_of /dev/stdin)"
+    fi
+    echo ""
 }
 
 build() {
@@ -465,7 +459,7 @@ build() {
     # A mismatch always rebuilds: skipping it leaves the old library in workspace/,
     # and FFmpeg then links against something the script no longer requests.
     if [ -f "$PACKAGES/$1.done" ]; then
-        if grep -Fx "$(build_inputs "$2")" "$PACKAGES/$1.done" >/dev/null; then
+        if grep -Fx "$(build_inputs "$1" "$2")" "$PACKAGES/$1.done" >/dev/null; then
             echo "$1 version $2 already built. Remove $PACKAGES/$1.done lockfile to rebuild it."
             return 1
         fi
@@ -477,7 +471,7 @@ build() {
 }
 
 build_done() {
-    build_inputs "$2" >"$PACKAGES/$1.done"
+    build_inputs "$1" "$2" >"$PACKAGES/$1.done"
 }
 
 # The binaries may load nothing but macOS's own libraries and frameworks. Anything else - a

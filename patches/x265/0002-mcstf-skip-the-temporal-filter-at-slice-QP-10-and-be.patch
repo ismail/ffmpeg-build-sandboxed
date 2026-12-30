@@ -1,0 +1,42 @@
+From d3e491a1ba07b2f765b01b9d45c284e994aff3b6 Mon Sep 17 00:00:00 2001
+From: gunasrij <gunasri.jayakumar@multicorewareinc.com>
+Date: Tue, 29 Dec 2026 06:02:52 +0000
+Subject: [PATCH 2/2] mcstf: skip the temporal filter at slice QP 10 and below
+
+(cherry picked from commit d217b778cf28af313621687a9676c68c53ce35c9)
+---
+ source/common/temporalfilter.cpp | 2 +-
+ source/encoder/encoder.cpp       | 4 +++-
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/source/common/temporalfilter.cpp b/source/common/temporalfilter.cpp
+index 5d18afd45..d43f9ab1c 100644
+--- a/source/common/temporalfilter.cpp
++++ b/source/common/temporalfilter.cpp
+@@ -886,7 +886,7 @@ void TemporalFilter::bilateralFilter(Frame* curFrame, TemporalFilterRefPicInfo*
+     const int frameHeight  = curFrame->m_fencPic->m_picHeight;
+     const int numBlockRows = (frameHeight + rowSize - 1) / rowSize;
+ 
+-    if (numRef == 0)
++    if (numRef == 0 || m_QP <= m_sigmaZeroPoint)
+         return;
+ 
+     if (!markUntrackedRefs(curFrame, mcstfRefList, numRef))
+diff --git a/source/encoder/encoder.cpp b/source/encoder/encoder.cpp
+index fbe208389..3d1f84584 100644
+--- a/source/encoder/encoder.cpp
++++ b/source/encoder/encoder.cpp
+@@ -4482,7 +4482,9 @@ void Encoder::configure(x265_param *p)
+     }
+ 
+     if (p->bEnableTemporalFilter)
+-        x265_log(p, X265_LOG_INFO, "MCSTF temporal pre-filter enabled (alters source before encoding); use --no-mcstf to disable\n");
++        x265_log(p, X265_LOG_INFO,
++                 "MCSTF temporal pre-filter enabled for slice QP above 10 (alters source before encoding); use "
++                 "--no-mcstf to disable\n");
+ 
+     if ((p->bEnableTemporalSubLayers > 2) && !p->bframes)
+     {
+-- 
+2.98.0
+

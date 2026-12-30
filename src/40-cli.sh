@@ -179,7 +179,7 @@ echo ""
 # before the FFmpeg version lookup, so a missing one is reported in a second.
 # curl is only needed for downloads.
 MISSING_TOOLS=""
-for TOOL in make pkg-config cmake; do
+for TOOL in make patch pkg-config cmake; do
     command_exists "$TOOL" || MISSING_TOOLS+=" $TOOL"
 done
 if ! $OFFLINE; then

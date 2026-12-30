@@ -7,6 +7,7 @@ build_x264() {
     if build "x264" "${VER_X264[0]}"; then
         download "https://code.videolan.org/videolan/x264/-/archive/$CURRENT_PACKAGE_VERSION/x264-$CURRENT_PACKAGE_VERSION.tar.gz" "x264-$CURRENT_PACKAGE_VERSION.tar.gz"
         cd "${PACKAGES}/x264-$CURRENT_PACKAGE_VERSION" || exit
+        apply_patches x264
         # Only the library is needed. The x264 program would also be linked with the FFmpeg
         # libraries that an earlier build left in the workspace.
         execute ./configure --prefix="${WORKSPACE}" --enable-static --enable-pic --disable-cli
@@ -24,6 +25,7 @@ build_x264() {
 build_x265() {
     if build "x265" "${VER_X265[0]}"; then
         download "https://github.com/Multicorewareinc/x265/releases/download/$CURRENT_PACKAGE_VERSION/x265_$CURRENT_PACKAGE_VERSION.tar.gz" "x265-$CURRENT_PACKAGE_VERSION.tar.gz"
+        apply_patches x265
 
         # The CXXFLAGS change below is x265-local and has to be undone before the next
         # package builds, so the backup is taken here, before it. Whether it

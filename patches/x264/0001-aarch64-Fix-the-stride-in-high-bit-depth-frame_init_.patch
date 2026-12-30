@@ -1,0 +1,45 @@
+From e7e34fe137edd15d22294f047cd07ab10ada3ae5 Mon Sep 17 00:00:00 2001
+From: Ismael Donmez <ismael@i10z.com>
+Date: Wed, 30 Dec 2026 09:50:30 +0100
+Subject: [PATCH 1/2] aarch64: Fix the stride in high bit depth
+ frame_init_lowres_core
+
+Every row writes the width rounded up to 16 pixels, so the pointers have to
+advance by dst_stride minus that. The code rounded the difference between
+dst_stride and width down to 32 bytes instead, which is only the same when
+dst_stride is a multiple of 32 bytes. frame_new() aligns it to NATIVE_ALIGN,
+16 bytes on aarch64.
+
+With other strides each row of the lowres planes landed 16 bytes further off,
+and the lookahead worked on sheared planes with stale data in them. Among the
+affected widths are 1920, 848 and 720. The output was valid but larger: with
+10-bit --crf 20 on a noisy synthetic clip by 12% at 1920x1080 and by 22% at
+720x480, for less than 0.05 dB. At some sizes it also differed from run to run.
+
+The output now matches the C version. The 8-bit version is not affected.
+---
+ common/aarch64/mc-a.S | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/common/aarch64/mc-a.S b/common/aarch64/mc-a.S
+index e9fcd1ac..12734532 100644
+--- a/common/aarch64/mc-a.S
++++ b/common/aarch64/mc-a.S
+@@ -3289,9 +3289,10 @@ endfunc
+ function frame_init_lowres_core_neon, export=1
+     ldr         w8, [sp]
+     lsl         x5, x5, #1
+-    sub         x10, x6, w7, uxtw       // dst_stride - width
++    add         w10, w7, #15            // 32-bit write clears the upper 32-bit the register
++    and         w10, w10, #~15          // each row writes a multiple of 16 pixels
++    sub         x10, x6, x10            // dst_stride - aligned width
+     lsl         x10, x10, #1
+-    and         x10, x10, #~31
+ 
+     stp         d8, d9, [sp, #-0x40]!
+     stp         d10, d11, [sp, #0x10]
+
+base-commit: 0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee
+-- 
+2.98.0
+

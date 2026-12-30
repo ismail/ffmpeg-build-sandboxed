@@ -1,0 +1,31 @@
+From d51a25dbce975def91bbe1f6f3fae84ce22293f3 Mon Sep 17 00:00:00 2001
+From: gunasrij <gunasri.jayakumar@multicorewareinc.com>
+Date: Tue, 22 Dec 2026 23:25:36 +0530
+Subject: [PATCH 1/2] param: disable MCSTF in lossless mode
+
+(cherry picked from commit 13ad4e694af3df5adc439288532e8590b1da9124)
+---
+ source/common/param.cpp | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/source/common/param.cpp b/source/common/param.cpp
+index b00df92a3..476d66084 100755
+--- a/source/common/param.cpp
++++ b/source/common/param.cpp
+@@ -2177,6 +2177,13 @@ int x265_check_params(x265_param* param)
+         param->bSelectiveMCSTF = 0;
+     }
+ 
++    if ((param->bEnableTemporalFilter || param->bSelectiveMCSTF) && param->bLossless)
++    {
++        x265_log(param, X265_LOG_WARNING, "mcstf is disabled with lossless; it alters the source\n");
++        param->bEnableTemporalFilter = 0;
++        param->bSelectiveMCSTF = 0;
++    }
++
+     return check_failed;
+ }
+ 
+-- 
+2.98.0
+
