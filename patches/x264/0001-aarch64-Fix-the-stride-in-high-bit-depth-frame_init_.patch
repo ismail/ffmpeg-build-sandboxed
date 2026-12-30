@@ -1,4 +1,4 @@
-From 6f362bf14cdc418c1707750e95fc5b4334d12a19 Mon Sep 17 00:00:00 2001
+From 3e06fa1c8aff1536d9de33139cd29e39bbc2076b Mon Sep 17 00:00:00 2001
 From: Ismael Donmez <ismael@i10z.com>
 Date: Wed, 30 Dec 2026 11:01:06 +0100
 Subject: [PATCH 1/2] aarch64: Fix the stride in high bit depth
@@ -15,9 +15,12 @@ at a few widths, too early, and the error added up over the rows. The lookahead
 worked on sheared planes with stale data in them. This affects 260 of the 512
 frame widths up to 8192 that are multiples of 16, among them 1920, 848 and 720.
 
-The output was valid but larger: with 10-bit --crf 20 on a noisy synthetic clip
-by 12% at 1920x1080 and by 22% at 720x480, for less than 0.05 dB. At some sizes
-it also differed from run to run.
+The output was valid but larger than needed. At equal quality (BD-rate over
+--crf 16, 20, 24 and 28, by luma PSNR and by SSIM) the old code took 3 to 17%
+more bits at 1920x1080 and 3 to 25% more at 720x480, for 10-bit encodes of
+excerpts from Big Buck Bunny, Jellyfish and Sintel. At 1280x720, which is not
+affected, nothing changes. At some sizes the output also differed from run to
+run.
 
 The output now matches the C version. The 8-bit version is not affected.
 ---

@@ -1,4 +1,4 @@
-From 6e78041b38d9ebd087a8cd44a91dc70aa12effed Mon Sep 17 00:00:00 2001
+From e1448e01b7a58522aa3be3a0342328156a81fa60 Mon Sep 17 00:00:00 2001
 From: Ismael Donmez <ismael@i10z.com>
 Date: Wed, 30 Dec 2026 11:01:06 +0100
 Subject: [PATCH 2/2] checkasm: Test lowres_init with strides aligned to
