@@ -29,7 +29,7 @@
 #
 # Written for /bin/bash 3.2, like build-ffmpeg.
 
-SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && /bin/pwd -P)
 PROGNAME=$(basename "$0")
 
 # "FFmpeg release signing key <ffmpeg-devel@ffmpeg.org>", the key every FFmpeg release
@@ -124,15 +124,20 @@ done
 if [ -z "$BUILD_DIR" ]; then
     BUILD_DIR="$SCRIPT_DIR/sandbox-work"
 fi
+# The shell does not expand a ~ that follows the = of an option.
+case "$BUILD_DIR" in
+"~" | "~/"*) BUILD_DIR="$HOME${BUILD_DIR#"~"}" ;;
+esac
 if [ -L "${BUILD_DIR%/}" ]; then
     die "the build directory $BUILD_DIR is a symbolic link. Give the directory itself with --dir=PATH."
 fi
 mkdir -p "$BUILD_DIR" || die "cannot create $BUILD_DIR"
 
 # The sandbox matches resolved paths: /tmp is /private/tmp, and a symlinked home
-# directory would otherwise never match its own rules.
-BUILD_DIR=$(CDPATH='' cd -- "$BUILD_DIR" && pwd -P) || die "cannot enter the build directory"
-HOME_DIR=$(CDPATH='' cd -- "$HOME" && pwd -P) || die "cannot enter the home directory $HOME"
+# directory would otherwise never match its own rules. /bin/pwd rather than the builtin,
+# which keeps upper and lower case as they were typed instead of as they are on disk.
+BUILD_DIR=$(CDPATH='' cd -- "$BUILD_DIR" && /bin/pwd -P) || die "cannot enter the build directory"
+HOME_DIR=$(CDPATH='' cd -- "$HOME" && /bin/pwd -P) || die "cannot enter the home directory $HOME"
 
 # Everything below BUILD_DIR is writable in both phases, so it must contain neither the
 # home directory nor this script. The trailing slash is added only where there is none,
@@ -180,7 +185,7 @@ run_sandboxed() {
     (
         cd "$BUILD_DIR" || exit 1
         /usr/bin/env "${RUN_ENV[@]}" HOME="$RUN_HOME" TMPDIR="$BUILD_DIR/tmp" \
-            xcrun_db="$BUILD_DIR/tmp/xcrun_db" \
+            xcrun_db="$BUILD_DIR/tmp/xcrun_db" SANDBOX_BUILD=yes \
             /usr/bin/sandbox-exec -f "$RUN_PROFILE" \
             -D BUILD_DIR="$BUILD_DIR" -D HOME_DIR="$HOME_DIR" -D SCRIPT_DIR="$SCRIPT_DIR" "$@"
     )
@@ -327,14 +332,31 @@ check_ffmpeg_signature() {
     die "the signature check of $FFMPEG_TARBALL FAILED. Do not build it: delete it and its .asc and .sha256 files, and fetch again."
 }
 
+run_phase() {
+    # run_phase <number> <profile> <build-ffmpeg options...>
+    PHASE=$1
+    PHASE_PROFILE=$2
+    shift 2
+    run_sandboxed "$PHASE_PROFILE" /bin/bash "$SCRIPT_DIR/build-ffmpeg" "$@"
+    PHASE_STATUS=$?
+    case $PHASE_STATUS in
+    0) ;;
+    130 | 143)
+        echo "$PROGNAME: interrupted in phase $PHASE. Run it again to continue." >&2
+        exit $PHASE_STATUS
+        ;;
+    *)
+        die "phase $PHASE failed, see the error above. If it got as far as the first package, the log is $BUILD_DIR/build.log."
+        ;;
+    esac
+}
+
 if $RUN_FETCH; then
     check_sandbox fetch.sb allowed
     echo ""
     echo "== Phase 1: fetching sources into $BUILD_DIR/packages"
     echo ""
-    if ! run_sandboxed fetch.sb /bin/bash "$SCRIPT_DIR/build-ffmpeg" --fetch-only "${BUILD_FFMPEG_ARGS[@]}"; then
-        die "phase 1 failed, see the error above. If it got as far as the first package, the log is $BUILD_DIR/build.log."
-    fi
+    run_phase 1 fetch.sb --fetch-only "${BUILD_FFMPEG_ARGS[@]}"
 elif [ ! -f "$BUILD_DIR/packages/fetch-only.state" ]; then
     die "nothing has been fetched into $BUILD_DIR yet. Run without --build-only first."
 fi
@@ -352,9 +374,7 @@ if $RUN_BUILD; then
     if $RUN_FETCH && [ -f "$BUILD_DIR/build.log" ]; then
         run_sandboxed build.sb /bin/mv -f build.log build-fetch.log
     fi
-    if ! run_sandboxed build.sb /bin/bash "$SCRIPT_DIR/build-ffmpeg" --build --offline "${BUILD_FFMPEG_ARGS[@]}"; then
-        die "phase 2 failed, see the error above. If it got as far as the first package, the log is $BUILD_DIR/build.log."
-    fi
+    run_phase 2 build.sb --build --offline "${BUILD_FFMPEG_ARGS[@]}"
     echo ""
     echo "Done. Nothing was installed; the binaries are in $BUILD_DIR/workspace/bin/."
     echo "To install them for your user, without sudo:"
@@ -367,4 +387,7 @@ if $RUN_BUILD; then
         echo "and open a new terminal."
         ;;
     esac
+else
+    echo ""
+    echo "Fetched and checked. Build it with $PROGNAME --build-only, and the same options."
 fi

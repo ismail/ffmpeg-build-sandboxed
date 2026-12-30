@@ -5,3 +5,4 @@
 /workspace/
 /logs/
 /build.log
+/.build.lock

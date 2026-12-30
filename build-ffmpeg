@@ -9,8 +9,7 @@
 # upgrade over an older tree.
 #
 # Everything is sourced into this shell rather than executed in subshells: the
-# package functions mutate CONFIGURE_OPTIONS, CFLAGS/LDFLAGS/CXXFLAGS,
-# EXTRALIBS, PATH and the OPENSSL_* exports, and download() leaves the shell
+# package functions add to CONFIGURE_OPTIONS, and download() leaves the shell
 # inside the extracted source directory. Order is therefore load-bearing.
 
 # Where the fragments live. Only used for sourcing - CWD in src/20-globals.sh

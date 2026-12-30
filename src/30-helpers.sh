@@ -125,6 +125,8 @@ download_with_retries() {
     # --fail makes curl report an HTTP error instead of saving the error page as
     # if it were the requested file. A checksum mismatch counts as a failed
     # attempt, so a truncated or tampered mirror response is retried.
+    # The file gets its name only when it is complete: any run that finds one by that
+    # name takes it for a finished download, and this one can be interrupted.
     RETRY_COUNT=0
 
     # shellcheck disable=SC2086 # DOWNLOAD_MAX_RETRIES is an integer literal set in 20-globals.sh
@@ -134,15 +136,15 @@ download_with_retries() {
             sleep 10
         fi
 
-        curl -L --fail --silent -o "$2" "$1"
+        curl -L "${DOWNLOAD_CURL_OPTIONS[@]}" -o "$2.part" "$1"
         EXITCODE=$?
 
-        if [ $EXITCODE -eq 0 ] && [ -s "$2" ]; then
-            if verify_checksum "$2" "$3"; then
+        if [ $EXITCODE -eq 0 ] && [ -s "$2.part" ]; then
+            if verify_checksum "$2.part" "$3" && mv -f "$2.part" "$2"; then
                 return 0
             fi
-            echo "Discarding $2 because it does not match its expected checksum."
-            rm -f "$2"
+            echo "Discarding $2.part because it does not match its expected checksum."
+            rm -f "$2.part"
         else
             echo "Failed to download $1 (Exitcode $EXITCODE or empty file)"
         fi
@@ -278,7 +280,7 @@ download() {
             fi
 
             echo "Failed to download $DOWNLOAD_URL after $((DOWNLOAD_MAX_RETRIES + 1)) attempts."
-            rm -f "$DOWNLOAD_PATH/$DOWNLOAD_FILE"
+            rm -f "$DOWNLOAD_PATH/$DOWNLOAD_FILE.part"
         done
 
         if [ "$DOWNLOAD_OK" -ne 1 ]; then
@@ -386,7 +388,7 @@ start_package_log() {
     PACKAGE_LOG="$LOGS/$1.log"
     {
         echo "$1 $2, $(date)"
-        echo "macOS $(sw_vers -productVersion), $(clang++ --version | head -n 1)"
+        echo "macOS $(sw_vers -productVersion), $("$CXX" --version | head -n 1)"
         echo "workspace: $WORKSPACE"
     } >"$PACKAGE_LOG"
 }
@@ -434,7 +436,7 @@ cmake() {
 
 build_inputs() {
     # build_inputs <package> <version>
-    # What a package's .done file records and build() compares. The workspace path is part of
+    # What a package's file in $DONE records and build() compares. The workspace path is part of
     # it because .pc files and some libraries contain it: after the build directory was moved,
     # they point to a place that is gone, or to another build.
     printf '%s, for macOS %s, in %s' "$2" "$MACOSX_DEPLOYMENT_TARGET" "$WORKSPACE"
@@ -458,20 +460,25 @@ build() {
 
     # A mismatch always rebuilds: skipping it leaves the old library in workspace/,
     # and FFmpeg then links against something the script no longer requests.
-    if [ -f "$PACKAGES/$1.done" ]; then
-        if grep -Fx "$(build_inputs "$1" "$2")" "$PACKAGES/$1.done" >/dev/null; then
-            echo "$1 version $2 already built. Remove $PACKAGES/$1.done lockfile to rebuild it."
+    if [ -f "$DONE/$1" ]; then
+        if grep -Fx "$(build_inputs "$1" "$2")" "$DONE/$1" >/dev/null; then
+            echo "$1 version $2 already built. Remove $DONE/$1 to rebuild it."
             return 1
         fi
         echo "$1 was built with different inputs and will be rebuilt at $2"
     fi
 
-    $FETCH_ONLY || start_package_log "$1" "$2"
+    if ! $FETCH_ONLY; then
+        # Before anything is installed over the old version. If this build fails halfway, the
+        # workspace holds a mix that must not count as either.
+        rm -f "$DONE/$1"
+        start_package_log "$1" "$2"
+    fi
     return 0
 }
 
 build_done() {
-    build_inputs "$1" "$2" >"$PACKAGES/$1.done"
+    build_inputs "$1" "$2" >"$DONE/$1"
 }
 
 # The binaries may load nothing but macOS's own libraries and frameworks. Anything else - a

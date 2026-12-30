@@ -29,9 +29,6 @@ build_fdk_aac() {
     CONFIGURE_OPTIONS+=("--enable-libfdk-aac")
 
     # fdk-aac 3.0 builds a second library by default, libfdk-xhe-aac, the xHE-AAC (USAC)
-    # encoder, and installs fdk-xhe-aac.pc next to fdk-aac.pc. FFmpeg's configure stops on
-    # --enable-libfdk-xhe-aac when the library cannot be found (require_pkg_config).
-    if [ -f "${WORKSPACE}/lib/pkgconfig/fdk-xhe-aac.pc" ]; then
-        CONFIGURE_OPTIONS+=("--enable-libfdk-xhe-aac")
-    fi
+    # encoder. FFmpeg's configure stops if it is not there.
+    CONFIGURE_OPTIONS+=("--enable-libfdk-xhe-aac")
 }

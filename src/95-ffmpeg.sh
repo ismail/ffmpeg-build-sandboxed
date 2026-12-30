@@ -55,8 +55,9 @@ if $FETCH_ONLY; then
     # In a subshell like every package: under --fetch-only, download() ends with exit.
     (download "$(ffmpeg_tarball_url "$FFMPEG_VERSION")" "$FFMPEG_ARCHIVE") || exit 1
     if [ ! -s "$FFMPEG_SHA_FILE" ]; then
-        if ! sha256_of "$PACKAGES/$FFMPEG_ARCHIVE" >"$FFMPEG_SHA_FILE"; then
-            rm -f "$FFMPEG_SHA_FILE"
+        if ! sha256_of "$PACKAGES/$FFMPEG_ARCHIVE" >"$FFMPEG_SHA_FILE.part" ||
+            ! mv -f "$FFMPEG_SHA_FILE.part" "$FFMPEG_SHA_FILE"; then
+            rm -f "$FFMPEG_SHA_FILE.part"
             exit 1
         fi
     fi
@@ -67,8 +68,9 @@ if $FETCH_ONLY; then
     # than download_with_retries, because a missing signature is an answer, not a hiccup.
     FFMPEG_SIGNATURE="$PACKAGES/$FFMPEG_ARCHIVE.asc"
     if [ ! -s "$FFMPEG_SIGNATURE" ]; then
-        if ! curl -L --fail --silent -o "$FFMPEG_SIGNATURE" "$(ffmpeg_tarball_url "$FFMPEG_VERSION").asc"; then
-            rm -f "$FFMPEG_SIGNATURE"
+        if ! curl -L "${DOWNLOAD_CURL_OPTIONS[@]}" -o "$FFMPEG_SIGNATURE.part" "$(ffmpeg_tarball_url "$FFMPEG_VERSION").asc" ||
+            ! mv -f "$FFMPEG_SIGNATURE.part" "$FFMPEG_SIGNATURE"; then
+            rm -f "$FFMPEG_SIGNATURE.part"
             echo "Note: ffmpeg.org has no PGP signature for this tarball."
         fi
     fi
@@ -81,24 +83,40 @@ if $FETCH_ONLY; then
 
     echo ""
     echo "Fetching done. Every source this build needs is in $PACKAGES."
-    echo "Build without network access, with the same options:"
-    echo "  $PROGNAME --build --offline $(fetch_state_args)"
+    # sandbox-build has yet to check the signature, and builds in its sandbox.
+    if [ -z "$SANDBOX_BUILD" ]; then
+        echo "Build without network access, with the same options:"
+        echo "  $PROGNAME --build --offline $(fetch_state_args)"
+    fi
     exit 0
 fi
 
 download "$(ffmpeg_tarball_url "$FFMPEG_VERSION")" "$FFMPEG_ARCHIVE"
 
-# FFmpeg's configure autodetects these, and none is built here. Disabled so that it does not
-# link a copy from macOS or Homebrew instead: bzlib is only for bzip2-compressed Matroska
-# tracks, lzma only for LZMA-compressed TIFF.
-CONFIGURE_OPTIONS+=("--disable-libcurl" "--disable-lzma" "--disable-bzlib")
+# Nothing is autodetected, so that every Mac builds the same FFmpeg whatever is installed on it.
+# These are the parts of macOS it uses, and the zlib built here. Left out on purpose: bzlib,
+# only for bzip2-compressed Matroska tracks, and lzma, only for LZMA-compressed TIFF.
+CONFIGURE_OPTIONS+=("--disable-autodetect" "--enable-appkit" "--enable-audiotoolbox"
+    "--enable-avfoundation" "--enable-coreimage" "--enable-iconv" "--enable-zlib")
+# Apple's Metal compiler comes with Xcode, not with the command line tools, and since Xcode 26
+# as a separate download.
+if xcrun -sdk macosx metal -v >/dev/null 2>&1; then
+    CONFIGURE_OPTIONS+=("--enable-metal")
+else
+    echo "Note: Apple's Metal compiler is not installed, so FFmpeg is built without the"
+    echo "      yadif_videotoolbox filter. It needs Xcode and"
+    echo "      xcodebuild -downloadComponent MetalToolchain"
+    CONFIGURE_OPTIONS+=("--disable-metal")
+fi
 
 # No ffplay, which is the only part of FFmpeg that uses SDL, so SDL is not built.
-# --disable-sdl2 keeps configure from finding an SDL2 installed by Homebrew and linking it.
 # No documentation either: nothing installs the man pages.
 execute ./configure "${CONFIGURE_OPTIONS[@]}" \
+    --cc="$CC" \
+    --cxx="$CXX" \
+    --objcc="$CC" \
+    --host-cc="$CC" \
     --disable-ffplay \
-    --disable-sdl2 \
     --disable-doc \
     --disable-debug \
     --disable-shared \

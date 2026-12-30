@@ -23,6 +23,10 @@ CWD=$(pwd)
 # shellcheck disable=SC2034 # $PACKAGES is read by later fragments
 PACKAGES="$CWD/packages"
 WORKSPACE="$CWD/workspace"
+# One file per package that is built and installed in the workspace, see build(). They are in
+# it so that deleting the workspace also forgets what was in it.
+# shellcheck disable=SC2034 # $DONE is read by later fragments
+DONE="$WORKSPACE/done"
 # One log per package with everything its build steps printed, see execute().
 # shellcheck disable=SC2034 # $LOGS is read by later fragments
 LOGS="$CWD/logs"
@@ -41,7 +45,7 @@ CFLAGS="-I$WORKSPACE/include"
 # shellcheck disable=SC2034 # $LDFLAGS is read by later fragments
 LDFLAGS="-L$WORKSPACE/lib"
 # shellcheck disable=SC2034 # $EXTRALIBS is read by later fragments
-EXTRALIBS="-ldl -lpthread -lm -lz"
+EXTRALIBS="-ldl -lpthread -lm -lz -liconv"
 # Video Toolbox is always there on macOS. The package functions add the rest.
 CONFIGURE_OPTIONS=("--enable-videotoolbox")
 # Names passed to --disable, as given on the command line. They are checked in
@@ -80,6 +84,10 @@ CURRENT_PACKAGE_NAME=""
 CURRENT_PACKAGE_VERSION=0
 # shellcheck disable=SC2034 # $DOWNLOAD_MAX_RETRIES is read by later fragments
 DOWNLOAD_MAX_RETRIES=2
+# Redirects stay on https. A server that does not answer, or stops sending for a minute, counts
+# as a failed attempt.
+# shellcheck disable=SC2034 # $DOWNLOAD_CURL_OPTIONS is read by later fragments
+DOWNLOAD_CURL_OPTIONS=(--fail --silent --proto-redir '=https' --connect-timeout 20 --speed-limit 1 --speed-time 60)
 # Set right before an early, pre-build exit (e.g. the default FFmpeg version
 # lookup failing) whose cause is external - a network hiccup, not a script bug -
 # so on_exit() in 30-helpers.sh knows not to print the "please file a bug" hint.
@@ -141,19 +149,19 @@ command_exists() {
     [ -n "$(type -P "$1")" ]
 }
 
-# Apple clang from Xcode or its command line tools.
-if ! command_exists "clang++"; then
-    echo "clang++ is not installed. Install Xcode's command line tools: xcode-select --install"
+# Apple's clang, by path: a gcc or another clang can come first on PATH, and the configure
+# scripts look for gcc. /usr/bin/clang exists on every Mac, but works only with Xcode or its
+# command line tools, and offers to install them otherwise.
+if ! xcode-select -p >/dev/null 2>&1; then
+    echo "clang is not installed. Install Xcode's command line tools: xcode-select --install"
     exit 1
 fi
+export CC=/usr/bin/clang CXX=/usr/bin/clang++
 # sandbox-build gives xcrun, which /usr/bin/clang and the other tools ask for their real path, a
 # cache of its own. The first lookup in an empty one prints messages about services that the
 # sandbox refuses. Made here, so that no configure script takes them for compiler warnings.
 xcrun --find clang++ >/dev/null 2>&1
-CXX=$(command -v clang++)
-export CXX
-echo "macOS $(sw_vers -productVersion), $(clang++ --version | head -n 1)"
-export ARCH=arm64
+echo "macOS $(sw_vers -productVersion), $("$CXX" --version | head -n 1)"
 export MACOSX_DEPLOYMENT_TARGET=27.0
 
 # NUMJOBS overrides the number of CPU cores.

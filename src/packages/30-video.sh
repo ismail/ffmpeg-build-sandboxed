@@ -27,14 +27,6 @@ build_x265() {
         download "https://github.com/Multicorewareinc/x265/releases/download/$CURRENT_PACKAGE_VERSION/x265_$CURRENT_PACKAGE_VERSION.tar.gz" "x265-$CURRENT_PACKAGE_VERSION.tar.gz"
         apply_patches x265
 
-        # The CXXFLAGS change below is x265-local and has to be undone before the next
-        # package builds, so the backup is taken here, before it. Whether it
-        # was set at all is kept too: autoconf adds its default -O2 only when CXXFLAGS is
-        # unset, so restoring an unset CXXFLAGS as an empty one builds fdk-aac without it.
-        X265_CXXFLAGS_WAS_SET="${CXXFLAGS+set}"
-        X265_CXXFLAGS_BACKUP="$CXXFLAGS"
-        export CXXFLAGS="-DHAVE_NEON=1 ${CXXFLAGS}"
-
         cd build/linux || exit
         rm -rf 8bit 10bit 12bit 2>/dev/null
         mkdir -p 8bit 10bit 12bit
@@ -53,12 +45,6 @@ build_x265() {
         mv libx265.a libx265_main.a
         execute "${MACOS_LIBTOOL}" -static -o libx265.a libx265_main.a libx265_main10.a libx265_main12.a 2>/dev/null
         execute make install
-
-        if [ -n "$X265_CXXFLAGS_WAS_SET" ]; then
-            export CXXFLAGS="$X265_CXXFLAGS_BACKUP"
-        else
-            unset CXXFLAGS
-        fi
 
         build_done "x265" "$CURRENT_PACKAGE_VERSION"
     fi

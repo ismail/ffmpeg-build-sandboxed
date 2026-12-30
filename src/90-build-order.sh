@@ -3,12 +3,8 @@
 ## Build order
 ##
 # The functions above are invoked in this order. They intentionally run in the
-# current shell and not in a subshell: many of them mutate global state that
-# later packages and the final FFmpeg configure depend on (CONFIGURE_OPTIONS,
-# CFLAGS/LDFLAGS/CXXFLAGS, EXTRALIBS, PATH, the OPENSSL_* exports) and the
-# working directory carries over from download() just like it did when these
-# blocks were sequential top-level code. Isolating each package in a subshell
-# would change behavior and is out of scope for this refactor.
+# current shell and not in a subshell: they add to CONFIGURE_OPTIONS, which the
+# final FFmpeg configure depends on.
 PACKAGE_BUILD_ORDER=(
     ## compression and TLS
     zlib

@@ -50,9 +50,8 @@ while (($# > 0)); do
         exit 0
         ;;
     --list-packages)
-        # Only recorded here. The VER_ arrays live next to their build_
-        # functions, which are sourced after this fragment, so the listing
-        # itself happens in 90-build-order.sh once they exist.
+        # Only recorded here. The listing itself happens in 90-build-order.sh,
+        # where the package list is.
         LIST_PACKAGES=true
         shift
         ;;
@@ -130,14 +129,15 @@ while (($# > 0)); do
         shift
         ;;
     --disable=*)
-        # Split on commas so both --disable=a,b and --disable=a --disable=b work.
+        # Split on commas so both --disable=a,b and --disable=a --disable=b work, and on
+        # spaces so that "a b" is not taken for one name.
         # Validated in 90-build-order.sh, against the package list itself.
         DISABLE_ARG="${1#*=}"
         if [ -z "$DISABLE_ARG" ]; then
             echo "Error: --disable needs at least one name, e.g. --disable=fdk_aac."
             exit 1
         fi
-        IFS=',' read -r -a DISABLE_ARG_NAMES <<<"$DISABLE_ARG"
+        IFS=', ' read -r -a DISABLE_ARG_NAMES <<<"$DISABLE_ARG"
         DISABLE_REQUESTS+=("${DISABLE_ARG_NAMES[@]}")
         shift
         ;;
@@ -188,6 +188,19 @@ if ! $FETCH_ONLY; then
     rm -f "$_tmp_probe"
     unset _tmp_probe
 fi
+
+# One build at a time in a directory: a second one would extract and install over the first.
+# The lock lasts until the last process that has the file open is gone, so a build that was
+# left running when sandbox-build was killed still counts.
+if ! exec 9>>"$CWD/.build.lock"; then
+    echo "Error: cannot write to $CWD."
+    exit 1
+fi
+if ! perl -MFcntl=:flock -e 'open(my $f, ">>&=", 9) or exit 1; exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1)'; then
+    echo "Error: another build is running in $CWD (process $(cat "$CWD/.build.lock"))."
+    exit 1
+fi
+echo "$$" >"$CWD/.build.lock"
 
 # Only now, so that --help, --version, --list-packages or a mistyped option leave the
 # build.log of the last build alone.
@@ -294,7 +307,7 @@ mkdir -p "$PACKAGES" "$LOGS"
 # non-existent directory makes configure tests fail on newer toolchains.
 # Without this the build order silently depends on whichever package happens
 # to be built first creating them.
-mkdir -p "$WORKSPACE" "$WORKSPACE"/lib/pkgconfig "$WORKSPACE"/include "$WORKSPACE"/bin
+mkdir -p "$WORKSPACE" "$WORKSPACE"/lib/pkgconfig "$WORKSPACE"/include "$WORKSPACE"/bin "$DONE"
 
 # Not under --fetch-only: phase 2 of sandbox-build writes workspace/bin, and phase 1, which
 # has network access, would then run whatever curl or shasum it left there.

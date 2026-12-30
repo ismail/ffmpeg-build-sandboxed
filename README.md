@@ -37,6 +37,8 @@ installers and contributor documentation of the original are not.
 * xHE-AAC encoding with fdk-aac 3.0.
 * Fixes for x264 and x265 that no release has yet, in [patches/](patches): 10-bit x264 at
   widths such as 1920 and 720, and x265 with `-preset slow` or slower.
+* FFmpeg detects nothing by itself, so that it does not depend on what else is installed on the
+  Mac, and everything is compiled with Apple's clang.
 * Parallel `make` for the packages that ran it single-threaded.
 * No ffplay, and so no SDL: ffplay is the only part of FFmpeg that uses SDL, and FFmpeg does
   not support SDL3 yet. `ffmpeg` and `ffprobe` are unaffected.
@@ -176,14 +178,14 @@ A package that is skipped as already built keeps the log of the build it came fr
 
 ### Rebuilding
 
-Every package that builds is recorded in `sandbox-work/packages/*.done`, so running
+Every package that builds is recorded in `sandbox-work/workspace/done/`, so running
 `sandbox-build` again continues where a failed build stopped. A package is rebuilt when its
 pinned version or its patches change, when the build directory has moved, or when the minimum macOS
 version changes, but not when only its build steps change. After replacing this script
 with a newer copy, start the build from scratch and keep the downloads:
 
 ```bash
-$ rm -rf sandbox-work/workspace sandbox-work/packages/*.done
+$ rm -rf sandbox-work/workspace
 $ ./sandbox-build
 ```
 
@@ -208,8 +210,7 @@ each project's own releases:
 To bump one:
 
 1. Get the SHA-256 of the new archive. Use the URL that the library's build function in
-   `src/packages/` downloads, with the new version in it: for OpenSSL that is GitHub's archive of
-   the tag, whose checksum differs from the one OpenSSL publishes for its release tarball.
+   `src/packages/` downloads, with the new version in it.
 
    ```bash
    $ curl -L --fail URL | shasum -a 256
