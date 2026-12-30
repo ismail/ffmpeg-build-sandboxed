@@ -209,7 +209,7 @@ echo "ffmpeg-build-script v$SCRIPT_VERSION, sandboxed copy for Apple Silicon"
 echo "==================================================================="
 echo ""
 
-# The tools the build runs, from Xcode's command line tools and Homebrew. Checked here,
+# The tools the build runs, from Xcode and Homebrew. Checked here,
 # before the FFmpeg version lookup, so a missing one is reported in a second.
 # curl is only needed for downloads.
 MISSING_TOOLS=""
@@ -223,8 +223,22 @@ if ! $OFFLINE; then
 fi
 if [ -n "$MISSING_TOOLS" ]; then
     echo "Missing:$MISSING_TOOLS. Install them with ./homebrew-dep-install.sh, or:"
-    echo "  xcode-select --install"
     echo "  brew install pkgconf cmake"
+    echo "The others come with Xcode."
+    exit 1
+fi
+
+# FFmpeg's yadif_videotoolbox filter needs it. FFmpeg's configure would stop without it too,
+# but only after every library has been built.
+if ! xcrun -sdk macosx metal -v >/dev/null 2>&1; then
+    echo "Missing: Apple's Metal compiler. Install it with ./homebrew-dep-install.sh, or:"
+    case $(xcode-select -p) in
+    */CommandLineTools)
+        echo "  install Xcode from the App Store, as the command line tools do not have it"
+        echo "  sudo xcode-select -s /Applications/Xcode.app"
+        ;;
+    esac
+    echo "  xcodebuild -downloadComponent MetalToolchain"
     exit 1
 fi
 

@@ -3,9 +3,10 @@
 # Installs what sandbox-build and build-ffmpeg need, then imports FFmpeg's release key.
 # Run once before the first build. Running it again only installs what is missing.
 #
-#   Xcode's command line tools   clang, make, git, curl
-#   Homebrew                     gnupg pkgconf cmake
-#   gpg keyring                  FFmpeg's release signing key
+#   Xcode           clang, make, git, curl. Not installed here, only checked for
+#   Metal toolchain Apple's Metal compiler, a separate download for Xcode
+#   Homebrew        gnupg pkgconf cmake
+#   gpg keyring     FFmpeg's release signing key
 #
 # Written for /bin/bash 3.2, like build-ffmpeg.
 
@@ -21,11 +22,27 @@ die() {
 
 [ "$(uname -s)" = "Darwin" ] || die "this is for macOS."
 
-if ! xcode-select -p >/dev/null 2>&1; then
-    echo "Xcode's command line tools are not installed. Starting their installer;"
-    echo "run this script again when it has finished."
-    xcode-select --install
+# The command line tools are not enough: the Metal compiler works only with Xcode.
+case $(xcode-select -p 2>/dev/null) in
+"" | */CommandLineTools)
+    if [ -d /Applications/Xcode.app ]; then
+        echo "Xcode is installed but not in use. Run this, then this script again:"
+    else
+        echo "Xcode is not installed. Install it from the App Store and open it once. Then run this,"
+        echo "and this script again:"
+    fi
+    echo "  sudo xcode-select -s /Applications/Xcode.app"
     exit 1
+    ;;
+esac
+
+if xcrun -sdk macosx metal -v >/dev/null 2>&1; then
+    echo "Metal toolchain: already installed."
+else
+    echo "Downloading Apple's Metal toolchain ..."
+    xcodebuild -downloadComponent MetalToolchain || die "the Metal toolchain could not be downloaded."
+    xcrun -sdk macosx metal -v >/dev/null 2>&1 ||
+        die "xcodebuild reported success, but the Metal compiler does not run."
 fi
 
 BREW_NOT_ON_PATH=false

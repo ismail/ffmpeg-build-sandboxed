@@ -97,17 +97,7 @@ download "$(ffmpeg_tarball_url "$FFMPEG_VERSION")" "$FFMPEG_ARCHIVE"
 # These are the parts of macOS it uses, and the zlib built here. Left out on purpose: bzlib,
 # only for bzip2-compressed Matroska tracks, and lzma, only for LZMA-compressed TIFF.
 CONFIGURE_OPTIONS+=("--disable-autodetect" "--enable-appkit" "--enable-audiotoolbox"
-    "--enable-avfoundation" "--enable-coreimage" "--enable-iconv" "--enable-zlib")
-# Apple's Metal compiler comes with Xcode, not with the command line tools, and since Xcode 26
-# as a separate download.
-if xcrun -sdk macosx metal -v >/dev/null 2>&1; then
-    CONFIGURE_OPTIONS+=("--enable-metal")
-else
-    echo "Note: Apple's Metal compiler is not installed, so FFmpeg is built without the"
-    echo "      yadif_videotoolbox filter. It needs Xcode and"
-    echo "      xcodebuild -downloadComponent MetalToolchain"
-    CONFIGURE_OPTIONS+=("--disable-metal")
-fi
+    "--enable-avfoundation" "--enable-coreimage" "--enable-iconv" "--enable-metal" "--enable-zlib")
 
 # No ffplay, which is the only part of FFmpeg that uses SDL, so SDL is not built.
 # No documentation either: nothing installs the man pages.

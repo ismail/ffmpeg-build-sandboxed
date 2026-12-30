@@ -151,9 +151,9 @@ command_exists() {
 
 # Apple's clang, by path: a gcc or another clang can come first on PATH, and the configure
 # scripts look for gcc. /usr/bin/clang exists on every Mac, but works only with Xcode or its
-# command line tools, and offers to install them otherwise.
+# command line tools. 40-cli.sh checks for the part that only Xcode has.
 if ! xcode-select -p >/dev/null 2>&1; then
-    echo "clang is not installed. Install Xcode's command line tools: xcode-select --install"
+    echo "clang is not installed. Install Xcode from the App Store, then run ./homebrew-dep-install.sh."
     exit 1
 fi
 export CC=/usr/bin/clang CXX=/usr/bin/clang++

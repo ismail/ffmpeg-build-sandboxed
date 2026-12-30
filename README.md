@@ -23,8 +23,8 @@ installers and contributor documentation of the original are not.
 * GPL and non-free codecs always on, with no option to turn them off.
 * Apple Silicon only. The Linux, Intel Mac, CUDA, VAAPI, AMF, Intel VPL and OpenCL code is
   removed, and so are `--full-static`, `--update` and the check for new releases of the original.
-* The build tools come from Homebrew instead of being compiled from source: pkg-config (pkgconf)
-  and cmake. nasm, yasm, the autotools, m4, gettext and gperf are not needed. pkg-config and cmake are kept from finding libraries installed by
+* The build tools come from Xcode and Homebrew instead of being compiled from source. From
+  Homebrew, those are pkg-config (pkgconf) and cmake. nasm, yasm, the autotools, m4, gettext and gperf are not needed. pkg-config and cmake are kept from finding libraries installed by
   Homebrew, and the build fails if `ffmpeg` or `ffprobe` loads any library that is not part of
   macOS.
 * OpenSSL is the only TLS library; GnuTLS and `--tls` are removed.
@@ -87,22 +87,21 @@ You need a Mac with Apple Silicon. The binaries are built for macOS 27.0 or newe
 
 ### 1. Install the prerequisites
 
-With [Homebrew](https://brew.sh) installed:
+With [Homebrew](https://brew.sh) and Xcode, from the App Store, installed:
 
 ```bash
 $ ./homebrew-dep-install.sh
 ```
 
-If Xcode's command line tools are missing, it starts their installer and stops: run it again when
-that has finished. Then it runs `brew install gnupg pkgconf cmake`, and imports FFmpeg's
+It downloads Apple's Metal toolchain with `xcodebuild -downloadComponent MetalToolchain`, runs
+`brew install gnupg pkgconf cmake`, and imports FFmpeg's
 release key `FCF986EA15E6E293A5644F10B4322F04D67658D8` into your gpg keyring. Running it again
 only installs what is missing. build-ffmpeg checks for the tools before it starts. Homebrew's `ffmpeg` is not needed, and the build
 does not use libraries installed by Homebrew.
 
-Optional: the `yadif_videotoolbox` filter, which deinterlaces on the GPU, needs Apple's Metal
-compiler. That is part of Xcode, not of the command line tools, and has to be downloaded once
-with `xcodebuild -downloadComponent MetalToolchain`. Without it, the build says so and leaves the
-filter out.
+Xcode's command line tools alone are not enough. The `yadif_videotoolbox` filter, which
+deinterlaces on the GPU, needs the Metal compiler, which works only with Xcode. Without it, the
+build stops before it downloads or compiles anything.
 
 ### 2. Build
 
@@ -331,12 +330,14 @@ Environment variables:
 ### Video Toolbox
 
 [Apple API](https://developer.apple.com/documentation/videotoolbox) to access hardware-accelerated encoders/decoders.
-Always available, nothing to install:
+Always available on macOS:
 
 * Encoders and decoders
     * H264 `h264_videotoolbox`
     * H265 `hevc_videotoolbox`
     * ProRes `prores_videotoolbox`
+* Filters
+    * Deinterlacing `yadif_videotoolbox`, which is why the build needs Apple's Metal compiler
 
 ---
 
@@ -352,9 +353,10 @@ Always available, nothing to install:
 ### xHE-AAC
 
 * **Reading:** put `-c:a aac_at` before `-i`, to use macOS's decoder. FFmpeg's own decoder, which
-  is the default, does not support all of xHE-AAC yet. In stereo files of 48 and 64 kbit/s, one
-  channel is lost or both are wrong, without an error message, and at 32 kbit/s it stops. Files of
-  80 kbit/s and more were decoded correctly.
+  is the default, does not implement MPS212, the way xHE-AAC codes stereo at low bitrates. In
+  stereo files of 48 and 64 kbit/s, one channel is lost or both are wrong, without an error
+  message, and at 32 kbit/s it stops. Files of 80 kbit/s and more were decoded correctly. Do this
+  for xHE-AAC only: macOS's decoder outputs HE-AAC at half the sample rate, and HE-AAC v2 in mono.
 
   ```bash
   $ ffmpeg -c:a aac_at -i input.m4a output.wav
