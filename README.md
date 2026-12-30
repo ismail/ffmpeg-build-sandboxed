@@ -352,20 +352,91 @@ Always available on macOS:
 
 ### xHE-AAC
 
-* **Reading:** put `-c:a aac_at` before `-i`, to use macOS's decoder. FFmpeg's own decoder, which
-  is the default, does not implement MPS212, the way xHE-AAC codes stereo at low bitrates. In
-  stereo files of 48 and 64 kbit/s, one channel is lost or both are wrong, without an error
-  message, and at 32 kbit/s it stops. Files of 80 kbit/s and more were decoded correctly. Do this
-  for xHE-AAC only: macOS's decoder outputs HE-AAC at half the sample rate, and HE-AAC v2 in mono.
+xHE-AAC is a newer kind of AAC, made for low bitrates. Fraunhofer's encoder for it is
+`libfdk_xhe_aac`; normal AAC, HE-AAC and HE-AAC v2 are made with `libfdk_aac`.
 
-  ```bash
-  $ ffmpeg -c:a aac_at -i input.m4a output.wav
-  ```
+#### Encoding
 
-* **Writing:** the encoder always moves the loudness towards a target, -24 LUFS unless you set
-  another one from -31 to -10 with `-live_loudness_level`. So the file can be much quieter than the
-  source, and the difference between quiet and loud passages can change. This cannot be turned
-  off. Where it matters, use `libfdk_aac`, which leaves the level alone.
+Speech in mono, for example a podcast:
+
+```bash
+$ ffmpeg -i input.wav -ac 1 -c:a libfdk_xhe_aac -b:a 24k -live_loudness_level -16 speech.m4a
+```
+
+Music in stereo:
+
+```bash
+$ ffmpeg -i input.wav -c:a libfdk_xhe_aac -b:a 64k -live_loudness_level -16 music.m4a
+```
+
+With a variable bitrate, from `-vbr 0`, the smallest, to `-vbr 6`:
+
+```bash
+$ ffmpeg -i input.wav -c:a libfdk_xhe_aac -vbr 2 -live_loudness_level -16 music.m4a
+```
+
+The sound of a video, with the picture left as it is. MKV works as well:
+
+```bash
+$ ffmpeg -i input.mp4 -c:v copy -c:a libfdk_xhe_aac -b:a 64k -live_loudness_level -16 output.mp4
+```
+
+For HTTP Live Streaming. A player can start or switch only at an access point, and
+`-rap_interval` puts one at least every 2 seconds instead of every 5:
+
+```bash
+$ ffmpeg -i input.wav -c:a libfdk_xhe_aac -b:a 48k -live_loudness_level -16 -rap_interval 2 \
+    -f hls -hls_time 6 -hls_segment_type fmp4 -hls_playlist_type vod audio.m3u8
+```
+
+What to know about the encoder:
+
+* **It always changes the loudness**, towards a target that you set with `-live_loudness_level`,
+  from -31 to -10 LUFS. The default is -24, which is quiet: -16 is common for podcasts and
+  streaming. The difference between quiet and loud passages can change as well. This cannot be
+  turned off. Where it matters, use `libfdk_aac`, which leaves the level alone.
+* It takes mono and stereo at 44.1 or 48 kHz. FFmpeg converts anything else, and mixes surround
+  sound down to stereo.
+* The bitrate is rounded down to a multiple of 2 kbit/s. In tests, mono worked from 12 kbit/s, and
+  stereo from 16 to 320 kbit/s.
+
+#### Decoding
+
+**Always put `-c:a aac_at` before `-i` for xHE-AAC**, to use macOS's decoder. FFmpeg's own, which is
+the default, does not support all of xHE-AAC, and `ffmpeg` can still finish as if nothing had
+happened. In tests, stereo of 48 and 64 kbit/s lost a channel, and files of 80 kbit/s and more
+lost up to a quarter of their length.
+
+To see whether a file is xHE-AAC:
+
+```bash
+$ ffprobe -v error -select_streams a:0 -show_entries stream=profile -of csv=p=0 input.m4a
+xHE-AAC
+```
+
+To convert it to WAV, normal AAC or MP3:
+
+```bash
+$ ffmpeg -c:a aac_at -i input.m4a output.wav
+$ ffmpeg -c:a aac_at -i input.m4a -c:a libfdk_aac -b:a 128k output.m4a
+$ ffmpeg -c:a aac_at -i input.m4a -c:a libmp3lame -q:a 2 output.mp3
+```
+
+Fraunhofer's decoder is right too. Without `-drc_level -2`, it turns everything down to about
+-24 LUFS:
+
+```bash
+$ ffmpeg -c:a libfdk_aac -drc_level -2 -i input.m4a output.wav
+```
+
+Copying needs no decoder:
+
+```bash
+$ ffmpeg -i input.m4a -c copy output.mkv
+```
+
+Use `aac_at` for xHE-AAC only. It outputs HE-AAC at half the sample rate, and HE-AAC v2 in mono,
+which FFmpeg's own decoder gets right.
 
 ### What is not covered
 
