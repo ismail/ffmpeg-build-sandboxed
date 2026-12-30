@@ -1,18 +1,19 @@
-From 50f4a290017322450c180080e93c1f0bd5f3a1a0 Mon Sep 17 00:00:00 2001
+From 6e78041b38d9ebd087a8cd44a91dc70aa12effed Mon Sep 17 00:00:00 2001
 From: Ismael Donmez <ismael@i10z.com>
-Date: Wed, 30 Dec 2026 09:50:30 +0100
+Date: Wed, 30 Dec 2026 11:01:06 +0100
 Subject: [PATCH 2/2] checkasm: Test lowres_init with strides aligned to
  NATIVE_ALIGN only
 
 The test used multiples of 32 pixels, while frame_new() only guarantees
 NATIVE_ALIGN bytes. That is 8 pixels on aarch64 in high bit depth, where
-frame_init_lowres_core_neon went wrong with such strides.
+frame_init_lowres_core_neon went wrong with such strides. The new cases cover
+rows that start too late as well as rows that start too early.
 ---
  tools/checkasm.c | 6 ++++--
  1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/tools/checkasm.c b/tools/checkasm.c
-index cdd94eb6..217e4055 100644
+index cdd94eb6..c76f6080 100644
 --- a/tools/checkasm.c
 +++ b/tools/checkasm.c
 @@ -1726,10 +1726,12 @@ static int check_mc( uint32_t cpu_ref, uint32_t cpu_new )
@@ -20,13 +21,13 @@ index cdd94eb6..217e4055 100644
          set_func_name( "lowres_init" );
          ok = 1; used_asm = 1;
 -        for( int w = 96; w <= 96+24; w += 8 )
-+        for( int t = 0; t < 8; t++ )
++        for( int idx = 0; idx < 7; idx++ )
          {
-+            int w = 96 + (t&3)*8;
++            int w = 96 + (idx&3)*8;
              intptr_t stride = (w*2+31)&~31;
 -            intptr_t stride_lowres = (w+31)&~31;
 +            /* frame_new() aligns strides to no more than NATIVE_ALIGN bytes, so also test that. */
-+            intptr_t stride_lowres = t < 4 ? ALIGN( w, 32 ) : ALIGN( w+8, NATIVE_ALIGN/SIZEOF_PIXEL );
++            intptr_t stride_lowres = idx < 4 ? ALIGN( w, 32 ) : ALIGN( ALIGN( w, 16 )+8, NATIVE_ALIGN/SIZEOF_PIXEL );
              call_c( mc_c.frame_init_lowres_core, pbuf1, dstc[0], dstc[1], dstc[2], dstc[3], stride, stride_lowres, w, 8 );
              call_a( mc_a.frame_init_lowres_core, pbuf1, dsta[0], dsta[1], dsta[2], dsta[3], stride, stride_lowres, w, 8 );
              for( int i = 0; i < 8; i++ )
