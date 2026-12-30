@@ -110,24 +110,27 @@ $ ./sandbox-build
    everything. This is the phase that runs third-party configure scripts and build systems,
    and it has no network access at all.
 
-In both phases nothing outside the build directory is writable, except the per-user temporary
-and cache directories under `/private/var/folders` that clang and xcrun write to. In the build
+In both phases nothing outside the build directory is writable. In the build
 phase no file in your home folder can be read except this package and the build directory, and
 `HOME` points to an empty `home/` in the build directory. The build phase also gets none of your
 environment variables except a few harmless ones, such as `PATH` and `NUMJOBS`, so a token
-exported in your shell does not reach the code it runs. The fetch phase cannot read `~/.ssh`,
+exported in your shell does not reach the code it runs. It cannot use macOS services, which
+could make network requests or change your preferences on its behalf, except the one that finds
+Apple's Metal compiler, and it cannot type into your terminal. The fetch phase runs nothing from
+the build directory, and cannot read `~/.ssh`,
 `~/.gnupg`, `~/.aws`, `~/.config/gh`, `~/.netrc` and `~/Library/Keychains`. A build tool installed
 inside your home folder (with `pip install --user`, say) cannot run in the build phase, so use
 Homebrew's. The profiles
 are [sandbox/fetch.sb](sandbox/fetch.sb) and [sandbox/build.sb](sandbox/build.sb). They also
 refuse to have a program started through LaunchServices (`open`), Apple Events or launchd,
 because macOS would run it outside the sandbox. Before each phase, `sandbox-build` checks
-that the profile actually confines writes, that `open` and `launchctl submit` fail inside it,
-and, for the build, that the network is blocked and a file in your home folder cannot be read.
+that the profile actually confines writes and that `open` and `launchctl submit` fail inside it.
+For the build, it also checks that the network is blocked, that a file in your home folder
+cannot be read, and that your preferences and terminal are out of reach.
 
 Between the phases it checks FFmpeg's PGP signature with `gpg` and your keyring, and stops
 unless it is a good signature from the FFmpeg release key
-`FCF986EA15E6E293A5644F10B4322F04D67658D8`. So `gpg` and that key are required. Phase 2 then
+`FCF986EA15E6E293A5644F10B4322F04D67658D8`, and that key is neither revoked nor expired. So `gpg` and that key are required. Phase 2 then
 builds exactly the tarball fetched in
 phase 1: its SHA-256 is recorded then and checked again.
 

@@ -102,6 +102,13 @@ while (($# > 0)); do
             echo "Error: this script builds FFmpeg $FFMPEG_MINIMUM_VERSION or newer, not $FFMPEG_VERSION_REQUEST."
             exit 1
         fi
+        # sandbox-build checks the signature of the release that --fetch-only recorded, so no
+        # other one may be built, even if its tarball is there from an earlier run.
+        if $OFFLINE && FFMPEG_VERSION_FETCHED=$(fetch_state_value ffmpeg_version) &&
+            [ "$FFMPEG_VERSION_FETCHED" != "$FFMPEG_VERSION_REQUEST" ]; then
+            echo "Error: --fetch-only fetched FFmpeg $FFMPEG_VERSION_FETCHED last, not $FFMPEG_VERSION_REQUEST. Run it again with --ffmpeg-version=$FFMPEG_VERSION_REQUEST." >&2
+            exit 1
+        fi
 
         FFMPEG_VERSION="$FFMPEG_VERSION_REQUEST"
         FFMPEG_UNPINNED=true
@@ -167,6 +174,20 @@ case "$CWD" in
     exit 1
     ;;
 esac
+
+# Not under --fetch-only, which runs nothing and whose sandbox refuses to.
+if ! $FETCH_ONLY; then
+    # configure compiles and runs test binaries in $TMPDIR. A read-only or noexec /tmp
+    # makes it fail with "Sanity test failed" only at the FFmpeg step, so probe it now.
+    _tmp_probe="${TMPDIR:-/tmp}/.ffbuild-probe.$$"
+    if ! { printf '#!/bin/sh\nexit 0\n' >"$_tmp_probe" && chmod +x "$_tmp_probe" && "$_tmp_probe"; } 2>/dev/null; then
+        export TMPDIR="$WORKSPACE/tmp"
+        mkdir -p "$TMPDIR"
+        echo "Note: ${_tmp_probe%/*} is not writable or executable, using $TMPDIR instead"
+    fi
+    rm -f "$_tmp_probe"
+    unset _tmp_probe
+fi
 
 # Only now, so that --help, --version, --list-packages or a mistyped option leave the
 # build.log of the last build alone.

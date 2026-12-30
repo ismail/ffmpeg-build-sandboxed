@@ -40,6 +40,11 @@ FFMPEG_ARCHIVE="FFmpeg-release-$FFMPEG_VERSION.tar.gz"
 # the bytes --fetch-only fetched, and whose signature sandbox-build checked.
 FFMPEG_SHA_FILE="$PACKAGES/$FFMPEG_ARCHIVE.sha256"
 if [ -s "$FFMPEG_SHA_FILE" ]; then
+    # Anything else is not repeated in a message: it could be a link to another file.
+    if [ -L "$FFMPEG_SHA_FILE" ] || ! grep -qxE '[0-9a-f]{64}' "$FFMPEG_SHA_FILE"; then
+        echo "Error: $FFMPEG_SHA_FILE is not a SHA-256 that --fetch-only recorded. Delete it, and fetch again." >&2
+        exit 1
+    fi
     # shellcheck disable=SC2034 # read indirectly by download(), see 10-versions.sh
     VER_FFMPEG[1]=$(cat "$FFMPEG_SHA_FILE")
 elif $OFFLINE && [ -s "$PACKAGES/$FFMPEG_ARCHIVE" ]; then

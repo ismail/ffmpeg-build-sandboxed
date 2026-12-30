@@ -1,9 +1,9 @@
 ;; sandbox-exec profile for phase 1 of sandbox-build: build-ffmpeg --fetch-only.
 ;;
 ;; That phase runs only this repository's own script and curl: it looks up the
-;; FFmpeg release and downloads and checksums archives, but runs nothing from them. It needs the network. What it
-;; does not need is to write anywhere but the build directory, or to read
-;; credentials, so those are denied as in build.sb.
+;; FFmpeg release and downloads and checksums archives, but runs nothing from them. It needs
+;; the network. What it does not need is to write anywhere but the build directory, or to
+;; read credentials, so those are denied as in build.sb.
 ;;
 ;; Each deny is a single rule that carries its own exceptions, so no allow rule
 ;; competes with it and the outcome does not depend on the order of the rules.
@@ -23,13 +23,15 @@
 (deny appleevent-send)
 (deny job-creation)
 
-;; Writes only inside the build directory, the per-user temporary and cache
-;; directories that clang and xcrun use, and the usual devices.
+;; Nothing from the build directory is executed. An earlier build could have put it there, or
+;; a process left over from one, and here it would have the network.
+(deny process-exec* (subpath (param "BUILD_DIR")))
+
+;; Writes only inside the build directory and to the usual devices, as in build.sb.
 (deny file-write*
     (require-not
         (require-any
             (subpath (param "BUILD_DIR"))
-            (regex #"^/private/var/folders/[^/]+/[^/]+/[CT]/")
             (literal "/dev/null")
             (literal "/dev/zero")
             (literal "/dev/dtracehelper")

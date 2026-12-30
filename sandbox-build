@@ -8,11 +8,14 @@
 #   1. fetch   build-ffmpeg --fetch-only               network allowed
 #   2. build   build-ffmpeg --build --offline ...      no network at all
 #
-# In both phases nothing outside the build directory and the per-user temporary and cache
-# directories (which clang and xcrun write to) is writable, and nothing can be started
+# In both phases nothing outside the build directory is writable, and nothing can be started
 # outside the sandbox. Phase 1 cannot read a few credential stores in the home directory;
-# phase 2 cannot read anything in it except this package and the build directory
-# (sandbox/fetch.sb, sandbox/build.sb).
+# phase 2 cannot read anything in it except this package and the build directory, and
+# reaches no macOS services (sandbox/fetch.sb, sandbox/build.sb).
+#
+# What runs here, outside the sandbox, must not trust the build directory: an earlier phase 2
+# could have left links in it that point elsewhere. So everything written to it from here on
+# is written through run_sandboxed.
 #
 # Phase 1 runs only this repository's script and curl: it resolves the FFmpeg
 # release and downloads and checksums every archive, and runs nothing from them.
@@ -37,8 +40,8 @@ usage() {
     echo "Usage: $PROGNAME [OPTIONS] [build-ffmpeg OPTIONS]"
     echo ""
     echo "Builds FFmpeg with build-ffmpeg in two sandboxed phases: downloading with network"
-    echo "access, then building without it. In both, nothing outside the build directory and"
-    echo "the per-user temporary and cache directories is writable. macOS only."
+    echo "access, then building without it. In both, nothing outside the build directory is"
+    echo "writable. macOS only."
     echo ""
     echo "Options:"
     echo "  -h, --help             Display this help"
@@ -121,6 +124,9 @@ done
 if [ -z "$BUILD_DIR" ]; then
     BUILD_DIR="$SCRIPT_DIR/sandbox-work"
 fi
+if [ -L "${BUILD_DIR%/}" ]; then
+    die "the build directory $BUILD_DIR is a symbolic link. Give the directory itself with --dir=PATH."
+fi
 mkdir -p "$BUILD_DIR" || die "cannot create $BUILD_DIR"
 
 # The sandbox matches resolved paths: /tmp is /private/tmp, and a symlinked home
@@ -147,8 +153,9 @@ mkdir -p "$BUILD_DIR/tmp" "$BUILD_DIR/home" || die "cannot create $BUILD_DIR/tmp
 
 run_sandboxed() {
     # run_sandboxed <profile> <command> [args...]
-    # Runs the command in the build directory under one of the two profiles. TMPDIR
-    # points into the build directory, so temporary files go where writes are allowed.
+    # Runs the command in the build directory under one of the two profiles. TMPDIR and
+    # xcrun_db, the cache of tool paths that xcrun and /usr/bin/clang keep, point into the
+    # build directory, so temporary files go where writes are allowed.
     # build.sb makes the home folder
     # unreadable, so phase 2 gets an empty HOME in the build directory: tools that read
     # dotfiles find none, instead of failing on them (git stops when ~/.gitconfig is
@@ -173,6 +180,7 @@ run_sandboxed() {
     (
         cd "$BUILD_DIR" || exit 1
         /usr/bin/env "${RUN_ENV[@]}" HOME="$RUN_HOME" TMPDIR="$BUILD_DIR/tmp" \
+            xcrun_db="$BUILD_DIR/tmp/xcrun_db" \
             /usr/bin/sandbox-exec -f "$RUN_PROFILE" \
             -D BUILD_DIR="$BUILD_DIR" -D HOME_DIR="$HOME_DIR" -D SCRIPT_DIR="$SCRIPT_DIR" "$@"
     )
@@ -181,21 +189,32 @@ run_sandboxed() {
 check_sandbox() {
     # check_sandbox <profile> <network: allowed|denied>
     # Confirms that the profile does what it says on this machine before anything runs
-    # under it: a write inside the build directory works, one outside does not, nothing
-    # can be started outside the sandbox, with "denied" the network is unreachable, and
-    # for build.sb a file in the home folder cannot be read. Each check would also catch
-    # a profile that macOS refuses to load.
-    CHECK_PROBE="sandbox-probe.$$"
+    # under it: a write inside the build directory works, one outside does not, and nothing
+    # can be started outside the sandbox. For build.sb also: the network is refused, a file
+    # in the home folder cannot be read, and neither the preferences nor the terminal can be
+    # written to. Each check would also catch a profile that macOS refuses to load.
+    CHECK_PROBE="sandbox-probe"
+    CHECK_LABEL="org.ffmpeg-build-sandboxed.$CHECK_PROBE.$$"
+    CHECK_APP="$BUILD_DIR/tmp/$CHECK_PROBE.app"
 
-    rm -f "$BUILD_DIR/tmp/$CHECK_PROBE"
-    # shellcheck disable=SC2016 # $1 is expanded by the inner sh, not here
-    if ! run_sandboxed "$1" /bin/sh -c 'echo ok >"$1"' sh "$BUILD_DIR/tmp/$CHECK_PROBE" ||
-        [ ! -s "$BUILD_DIR/tmp/$CHECK_PROBE" ]; then
-        die "sandbox/$1 does not work here: writing inside $BUILD_DIR failed."
+    # An app that does nothing, for the open check below.
+    # shellcheck disable=SC2016 # expanded by the inner sh, not here
+    if ! run_sandboxed "$1" /bin/sh -c '
+        mkdir -p "$1/Contents/MacOS" &&
+            printf "#!/bin/sh\nexit 0\n" >"$1/Contents/MacOS/probe" &&
+            chmod +x "$1/Contents/MacOS/probe" &&
+            printf "%s\n" "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" \
+                "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">" \
+                "<plist version=\"1.0\"><dict>" \
+                "<key>CFBundleExecutable</key><string>probe</string>" \
+                "<key>CFBundleIdentifier</key><string>$2</string>" \
+                "<key>CFBundlePackageType</key><string>APPL</string>" \
+                "<key>LSUIElement</key><true/>" \
+                "</dict></plist>" >"$1/Contents/Info.plist"' sh "$CHECK_APP" "$CHECK_LABEL"; then
+        die "sandbox/$1 does not work here: writing to $BUILD_DIR/tmp failed. If that directory is damaged, delete it and try again."
     fi
-    rm -f "$BUILD_DIR/tmp/$CHECK_PROBE"
 
-    CHECK_OUTSIDE="$HOME_DIR/.ffmpeg-$CHECK_PROBE"
+    CHECK_OUTSIDE="$HOME_DIR/.ffmpeg-$CHECK_PROBE.$$"
     # shellcheck disable=SC2016 # $1 is expanded by the inner sh, not here
     run_sandboxed "$1" /bin/sh -c 'echo x >"$1"' sh "$CHECK_OUTSIDE" 2>/dev/null
     if [ -e "$CHECK_OUTSIDE" ]; then
@@ -203,29 +222,8 @@ check_sandbox() {
         die "sandbox/$1 does not confine writes: it let a file be created in $HOME_DIR."
     fi
 
-    # On a machine that is offline anyway this passes without proving anything, which is
-    # harmless: the build then has no network either way.
-    if [ "$2" = "denied" ]; then
-        if run_sandboxed "$1" /usr/bin/curl --silent --max-time 10 --output /dev/null https://ffmpeg.org/ 2>/dev/null; then
-            die "sandbox/$1 does not block the network."
-        fi
-    fi
-
     # A program started by LaunchServices or launchd runs outside the sandbox. open and
     # launchctl submit exit 0 when the start was accepted, so the payload does nothing.
-    CHECK_APP="$BUILD_DIR/tmp/$CHECK_PROBE.app"
-    CHECK_LABEL="org.ffmpeg-build-sandboxed.$CHECK_PROBE"
-    mkdir -p "$CHECK_APP/Contents/MacOS"
-    printf '#!/bin/sh\nexit 0\n' >"$CHECK_APP/Contents/MacOS/probe"
-    chmod +x "$CHECK_APP/Contents/MacOS/probe"
-    printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
-        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
-        '<plist version="1.0"><dict>' \
-        '<key>CFBundleExecutable</key><string>probe</string>' \
-        "<key>CFBundleIdentifier</key><string>$CHECK_LABEL</string>" \
-        '<key>CFBundlePackageType</key><string>APPL</string>' \
-        '<key>LSUIElement</key><true/>' \
-        '</dict></plist>' >"$CHECK_APP/Contents/Info.plist"
     CHECK_STARTED=""
     if run_sandboxed "$1" /usr/bin/open -g -j -n "$CHECK_APP" 2>/dev/null; then
         CHECK_STARTED=" open"
@@ -234,24 +232,49 @@ check_sandbox() {
         launchctl remove "$CHECK_LABEL" 2>/dev/null
         CHECK_STARTED="$CHECK_STARTED launchctl"
     fi
-    rm -rf "$CHECK_APP"
     if [ -n "$CHECK_STARTED" ]; then
         die "sandbox/$1 does not work here: code inside it can start a program outside it (accepted by:$CHECK_STARTED)."
     fi
 
-    CHECK_HOME=""
-    if [ "$1" = "build.sb" ]; then
-        CHECK_READ="$HOME_DIR/.ffmpeg-$CHECK_PROBE-read"
-        echo x >"$CHECK_READ" || die "cannot write $CHECK_READ"
-        if run_sandboxed "$1" /bin/cat "$CHECK_READ" >/dev/null 2>&1; then
-            rm -f "$CHECK_READ"
-            die "sandbox/$1 does not work here: it let $CHECK_READ be read."
-        fi
-        rm -f "$CHECK_READ"
-        CHECK_HOME=", home folder unreadable"
+    if [ "$1" != "build.sb" ]; then
+        echo "sandbox/$1: writes confined to $BUILD_DIR, nothing started outside it, network $2."
+        return
     fi
 
-    echo "sandbox/$1: writes confined to $BUILD_DIR, nothing started outside it, network $2$CHECK_HOME."
+    # Refused by the sandbox (EPERM), not merely failing: outside it, connecting to a port of
+    # this machine where nothing listens is "connection refused". Needs no network.
+    # shellcheck disable=SC2016 # perl's variables
+    if ! run_sandboxed "$1" /usr/bin/perl -MErrno -MSocket -e '
+        socket(my $s, PF_INET, SOCK_STREAM, 0) or exit($!{EPERM} ? 0 : 1);
+        exit(!connect($s, sockaddr_in(9, INADDR_LOOPBACK)) && $!{EPERM} ? 0 : 1)'; then
+        die "sandbox/$1 does not block the network."
+    fi
+
+    CHECK_READ="$HOME_DIR/.ffmpeg-$CHECK_PROBE.$$-read"
+    echo x >"$CHECK_READ" || die "cannot write $CHECK_READ"
+    if run_sandboxed "$1" /bin/cat "$CHECK_READ" >/dev/null 2>&1; then
+        rm -f "$CHECK_READ"
+        die "sandbox/$1 does not work here: it let $CHECK_READ be read."
+    fi
+    rm -f "$CHECK_READ"
+
+    # cfprefsd, a macOS service, would write this file in the home folder.
+    run_sandboxed "$1" /usr/bin/defaults write "$CHECK_LABEL" probe 1 >/dev/null 2>&1
+    if defaults read "$CHECK_LABEL" probe >/dev/null 2>&1; then
+        defaults delete "$CHECK_LABEL"
+        die "sandbox/$1 does not work here: code inside it can change your preferences through a macOS service."
+    fi
+
+    # Without a terminal there is nothing to type into.
+    # shellcheck disable=SC2016 # perl's variables
+    if ! run_sandboxed "$1" /usr/bin/perl -e '
+        open(my $t, "+<", "/dev/tty") or exit 0;
+        my $c = " ";
+        exit(ioctl($t, 0x80017472, $c) ? 1 : 0)'; then
+        die "sandbox/$1 does not work here: code inside it can type into this terminal."
+    fi
+
+    echo "sandbox/$1: writes confined to $BUILD_DIR, nothing started outside it, network $2, home folder unreadable, no access to macOS services or this terminal's input."
 }
 
 check_ffmpeg_signature() {
@@ -264,7 +287,8 @@ check_ffmpeg_signature() {
     FFMPEG_TARBALL="$BUILD_DIR/packages/$FFMPEG_ARCHIVE"
     FFMPEG_SIGNATURE="$FFMPEG_TARBALL.asc"
 
-    if [ -z "$FFMPEG_ARCHIVE" ] || [ ! -s "$FFMPEG_TARBALL" ]; then
+    # Phase 2 builds the archive with this name for this version (95-ffmpeg.sh).
+    if [ "$FFMPEG_ARCHIVE" != "FFmpeg-release-$FFMPEG_VERSION.tar.gz" ] || [ ! -s "$FFMPEG_TARBALL" ]; then
         die "phase 1 left no FFmpeg tarball in $BUILD_DIR/packages. Run it again."
     fi
 
@@ -326,7 +350,7 @@ if $RUN_BUILD; then
     echo ""
     # build-ffmpeg writes build.log in both phases; keep the one from phase 1.
     if $RUN_FETCH && [ -f "$BUILD_DIR/build.log" ]; then
-        mv -f "$BUILD_DIR/build.log" "$BUILD_DIR/build-fetch.log"
+        run_sandboxed build.sb /bin/mv -f build.log build-fetch.log
     fi
     if ! run_sandboxed build.sb /bin/bash "$SCRIPT_DIR/build-ffmpeg" --build --offline "${BUILD_FFMPEG_ARGS[@]}"; then
         die "phase 2 failed, see the error above. If it got as far as the first package, the log is $BUILD_DIR/build.log."

@@ -26,16 +26,6 @@ WORKSPACE="$CWD/workspace"
 # One log per package with everything its build steps printed, see execute().
 # shellcheck disable=SC2034 # $LOGS is read by later fragments
 LOGS="$CWD/logs"
-# configure compiles and runs test binaries in $TMPDIR. A read-only or noexec /tmp
-# makes it fail with "Sanity test failed" only at the FFmpeg step, so probe it now.
-_tmp_probe="${TMPDIR:-/tmp}/.ffbuild-probe.$$"
-if ! { printf '#!/bin/sh\nexit 0\n' >"$_tmp_probe" && chmod +x "$_tmp_probe" && "$_tmp_probe"; } 2>/dev/null; then
-    export TMPDIR="$WORKSPACE/tmp"
-    mkdir -p "$TMPDIR"
-    echo "Note: ${_tmp_probe%/*} is not writable or executable, using $TMPDIR instead"
-fi
-rm -f "$_tmp_probe"
-unset _tmp_probe
 # Every package builds with the flags its own build system chooses. Compiler settings
 # exported by the calling shell - a CFLAGS or LDFLAGS from ~/.zshrc, a CC pointing at
 # Homebrew's gcc, a CPATH or LIBRARY_PATH that adds Homebrew's headers and libraries, a
@@ -156,6 +146,10 @@ if ! command_exists "clang++"; then
     echo "clang++ is not installed. Install Xcode's command line tools: xcode-select --install"
     exit 1
 fi
+# sandbox-build gives xcrun, which /usr/bin/clang and the other tools ask for their real path, a
+# cache of its own. The first lookup in an empty one prints messages about services that the
+# sandbox refuses. Made here, so that no configure script takes them for compiler warnings.
+xcrun --find clang++ >/dev/null 2>&1
 CXX=$(command -v clang++)
 export CXX
 echo "macOS $(sw_vers -productVersion), $(clang++ --version | head -n 1)"

@@ -17,6 +17,15 @@
 ;; reach mDNSResponder on macOS, so data cannot leave in a host name either.
 (deny network*)
 
+;; No macOS services, which run outside the sandbox and would do for this process what it
+;; may not do itself: nsurlsessiond makes network requests, cfprefsd reads and writes the
+;; preferences in the home folder, others mount disk images or hold the clipboard. The one
+;; exception is where xcrun asks for the Metal toolchain, a system asset since Xcode 26.
+(deny mach-lookup
+    (require-not (global-name "com.apple.mobileassetd.v2")))
+(deny user-preference-read user-preference-write)
+(deny iokit-open)
+
 ;; Nothing started outside the sandbox. A program that LaunchServices (/usr/bin/open),
 ;; an Apple Event or launchd starts is not a child of this process, so it runs unsandboxed,
 ;; with the network and write access everywhere. Without lsopen, /usr/bin/open does exactly
@@ -25,19 +34,34 @@
 (deny appleevent-send)
 (deny job-creation)
 
-;; Writes only inside the build directory, the per-user temporary and cache
-;; directories that clang and xcrun use, and the usual devices.
+;; No typing into the terminal the build was started from: TIOCSTI (0x80017472) puts
+;; characters into its input, and the shell runs them when the build is over.
+(deny file-ioctl (ioctl-command 2147578994))
+
+;; No signals to processes other than the build's own.
+(deny signal (require-not (target same-sandbox)))
+
+;; Nothing mounted over a directory, which would replace what is seen in it.
+(deny file-mount file-mount-update file-unmount)
+
+;; Writes only inside the build directory and to the usual devices. Not in the per-user
+;; temporary and cache directories in /private/var/folders: other programs trust what is
+;; there, for example the path of clang in xcrun's cache. TMPDIR and xcrun_db point into the
+;; build directory instead.
 (deny file-write*
     (require-not
         (require-any
             (subpath (param "BUILD_DIR"))
-            (regex #"^/private/var/folders/[^/]+/[^/]+/[CT]/")
             (literal "/dev/null")
             (literal "/dev/zero")
             (literal "/dev/dtracehelper")
             (literal "/dev/ptmx")
             (regex #"^/dev/fd/[0-9]+$")
-            (regex #"^/dev/tty[a-z0-9]*$"))))
+            (literal "/dev/tty"))))
+
+;; The build directory itself cannot be renamed or replaced. With a link in its place, the
+;; next run would open the link's target for writing.
+(deny file-write* (literal (param "BUILD_DIR")))
 
 ;; No file contents in the home folder can be read, except this package and the build
 ;; directory. Nothing read could be sent anywhere, but it could be hidden in the binary,
